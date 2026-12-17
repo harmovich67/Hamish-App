@@ -149,8 +149,9 @@ async function withFallback(tier, call, signal) {
 }
 
 /** نداء بيرجع JSON مطابق للـ schema */
-export async function aiJson({ tier = 'pro', prompt, schema, system, temperature = 0.7, max = 8192, search = false, required = [], signal }) {
-  const contents = [{ role: 'user', parts: [{ text: prompt }] }];
+export async function aiJson({ tier = 'pro', prompt, schema, system, temperature = 0.7, max = 8192, search = false, required = [], images = [], signal }) {
+  // images: [{ mime: 'image/png', data: '<base64>' }] — بتتبعت كـ inlineData (للمسودّة بالرؤية)
+  const contents = [{ role: 'user', parts: [{ text: prompt }, ...images.map((i) => ({ inlineData: { mimeType: i.mime, data: i.data } }))] }];
   const base = { system, temperature, max, schema, signal, timeout: 120000 };
   return withFallback(tier, async (model) => {
     let r;

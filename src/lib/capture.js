@@ -1,0 +1,39 @@
+// لقطة شاشة لـ View (بطاقات المشاركة ومسودّة الرسم) + مشاركة الصورة.
+import * as Sharing from 'expo-sharing';
+import { PixelRatio, Platform } from 'react-native';
+import { captureRef } from 'react-native-view-shot';
+
+/** بيرجّع uri/base64 أو null لو فشل. width/height بالـ dp. */
+export async function snapshot(ref, { result = 'tmpfile', pxWidth, pxHeight } = {}) {
+  try {
+    const opts = { format: 'png', quality: 1, result };
+    if (pxWidth && pxHeight) {
+      opts.width = pxWidth / PixelRatio.get();
+      opts.height = pxHeight / PixelRatio.get();
+    }
+    return await captureRef(ref, opts);
+  } catch (e) {
+    console.warn('capture failed', e?.message);
+    return null;
+  }
+}
+
+/** native: شيت المشاركة (منه بيتحفظ في المعرض). web: تنزيل الملف. */
+export async function shareImage(uri, name = 'hamesh.png', title = 'هامش') {
+  if (!uri) return false;
+  try {
+    if (Platform.OS === 'web') {
+      const a = document.createElement('a');
+      a.href = uri.startsWith('data:') || uri.startsWith('blob:') ? uri : `data:image/png;base64,${uri}`;
+      a.download = name;
+      a.click();
+      return true;
+    }
+    if (!(await Sharing.isAvailableAsync())) return false;
+    await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: title });
+    return true;
+  } catch (e) {
+    console.warn('share failed', e?.message);
+    return false;
+  }
+}

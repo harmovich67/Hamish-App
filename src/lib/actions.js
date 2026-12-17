@@ -83,3 +83,11 @@ export async function makeWeekly() {
   const r = await aiJson({ tier: 'pro', system: P.system(), prompt: P.weeklyDigest(items), schema: SCHEMAS.weeklyDigest, temperature: 0.6, required: ['headline', 'top'] });
   update('feeds', (f) => ({ ...f, weekly: { ...r.data, week: isoWeek() } }));
 }
+
+/** صياغة ذكية لوش وضهر كارت من جملة محددها المستخدم */
+export async function draftCard(text, context = '') {
+  const t = String(text || '').trim().slice(0, 500);
+  if (!t) throw new Error('مفيش نص محدد.');
+  const r = await aiJson({ tier: 'lite', system: P.system(), prompt: P.cardDraft(t, String(context || '').slice(0, 1000)), schema: SCHEMAS.cardDraft, temperature: 0.4, required: ['front', 'back'] });
+  return { front: String(r.data.front), back: String(r.data.back) };
+}

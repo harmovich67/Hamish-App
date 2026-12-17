@@ -49,7 +49,7 @@ export function Inline({ text, mark }) {
   });
 }
 
-export function Markdown({ children, mark, v = 'body', c }) {
+export function Markdown({ children, mark, v = 'body', c, ltr }) {
   const blocks = useMemo(() => parseBlocks(children), [children]);
   return (
     <View>
@@ -58,20 +58,20 @@ export function Markdown({ children, mark, v = 'body', c }) {
         if (b.type === 'h') return <InkTitle key={i} style={{ marginTop: 14, marginBottom: 4 }} color="inkBlue">{b.text.replace(/[*`]/g, '')}</InkTitle>;
         if (b.type === 'li') {
           return (
-            <View key={i} style={{ flexDirection: 'row-reverse', gap: 8 }}>
-              <T v={v} c="redPen" style={{ fontFamily: F.handBold }}>{b.n ? `${b.n}.` : '•'}</T>
-              <T v={v} c={c} style={{ flex: 1 }}><Inline text={b.text} mark={mark} /></T>
+            <View key={i} style={{ flexDirection: ltr ? 'row' : 'row-reverse', gap: 8 }}>
+              <T v={v} c="redPen" ltr={ltr} style={{ fontFamily: F.handBold }}>{b.n ? `${b.n}.` : '•'}</T>
+              <T v={v} c={c} ltr={ltr} style={{ flex: 1 }}><Inline text={b.text} mark={mark} /></T>
             </View>
           );
         }
         if (b.type === 'quote') {
           return (
-            <View key={i} style={{ borderRightWidth: 3, borderColor: '#B9CFE8', paddingRight: 10 }}>
-              <T v="note" c="inkSoft"><Inline text={b.text} mark={mark} /></T>
+            <View key={i} style={ltr ? { borderLeftWidth: 3, borderColor: '#B9CFE8', paddingLeft: 10 } : { borderRightWidth: 3, borderColor: '#B9CFE8', paddingRight: 10 }}>
+              <T v="note" c="inkSoft" ltr={ltr}><Inline text={b.text} mark={mark} /></T>
             </View>
           );
         }
-        return <T key={i} v={v} c={c} style={{ marginBottom: 8 }}><Inline text={b.text} mark={mark} /></T>;
+        return <T key={i} v={v} c={c} ltr={ltr} style={{ marginBottom: 8 }}><Inline text={b.text} mark={mark} /></T>;
       })}
     </View>
   );

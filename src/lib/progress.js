@@ -16,6 +16,9 @@ function counters() {
     bugs: s.journal.bugs.length,
     challenges: Object.values(s.daily.pages).filter((p) => p.feedback).length,
     journalDays: Object.values(s.journal.days).filter((d) => d.did || d.learned || d.blocked).length,
+    mastered: Object.values(s.interview.progress).filter((p) => p.status === 'mastered').length,
+    scratches: s.scratch.reviews.length,
+    goodHunts: s.hunts.list.filter((h) => h.solvedAt && h.score >= 8).length,
   };
 }
 
@@ -39,6 +42,10 @@ export function checkStickers(extra = {}) {
     challenger: c.challenges >= 10,
     journalist: c.journalDays >= 7,
     perfect: !!extra.perfect,
+    interviewer: c.mastered >= 25,
+    interview_pro: c.mastered >= 100,
+    sketcher: c.scratches >= 1,
+    bug_hunter: c.goodHunts >= 1,
   };
   const fresh = Object.keys(rules).filter((k) => rules[k] && !have[k]);
   if (!fresh.length) return;

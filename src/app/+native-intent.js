@@ -1,7 +1,7 @@
-// لما تعمل "مشاركة" لكود من أي تطبيق → يفتح القلم الأحمر
+// لما تعمل "مشاركة" لأي حاجة من أي تطبيق → يفتح «قصاصة واردة» (ومنها تصحّح الكود بالقلم الأحمر)
 export function redirectSystemPath({ path }) {
   try {
-    if (String(path).includes('expo-sharing')) return '/code-review?shared=1';
+    if (String(path).includes('expo-sharing')) return '/share?shared=1';
     return path;
   } catch {
     return '/';

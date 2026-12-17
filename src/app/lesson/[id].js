@@ -3,7 +3,7 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { arNum } from '../../lib/ar';
-import { askNewCard, stamp, toast } from '../../lib/events';
+import { askNewCard, openScratch, stamp, toast } from '../../lib/events';
 import { haptic, sfx } from '../../lib/fx';
 import { completeLesson, ensureLesson } from '../../lib/notebooks';
 import { useStore } from '../../store/store';
@@ -185,6 +185,9 @@ export default function Lesson() {
         <View style={{ flexDirection: 'row-reverse', justifyContent: 'center', gap: 18, marginTop: 16 }}>
           <Pressable accessibilityRole="button" hitSlop={8} onPress={() => askNewCard({ front: `إيه أهم فكرة في: ${lesson.title}؟`, back: lesson.summary || '' })}>
             <T v="small" c="pencil" style={{ textDecorationLine: 'underline' }}>اعمل كارت من الدرس</T>
+          </Pressable>
+          <Pressable accessibilityRole="button" hitSlop={8} onPress={() => openScratch()}>
+            <T v="small" c="pencil" style={{ textDecorationLine: 'underline' }}>شخبط ملخص</T>
           </Pressable>
           {hasKey ? (
             <Pressable accessibilityRole="button" hitSlop={8} disabled={busy} onPress={async () => { if (await confirm('تخلي هامش يكتب الدرس من الأول؟', 'النسخة الحالية هتتشال.', 'اكتبه')) write(true); }}>

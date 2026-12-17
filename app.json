@@ -3,7 +3,7 @@
     "name": "هامش",
     "slug": "hamesh",
     "scheme": "hamesh",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "automatic",
@@ -11,10 +11,7 @@
     "backgroundColor": "#F7F1E3",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.harmm.hamesh",
-      "infoPlist": {
-        "ExpoLocalization_supportsRTL": false
-      }
+      "bundleIdentifier": "com.harmm.hamesh"
     },
     "android": {
       "package": "com.harmm.hamesh",
@@ -23,10 +20,7 @@
         "foregroundImage": "./assets/images/android-foreground.png",
         "backgroundImage": "./assets/images/android-background.png",
         "monochromeImage": "./assets/images/android-monochrome.png"
-      },
-      "permissions": [
-        "android.permission.MODIFY_AUDIO_SETTINGS"
-      ]
+      }
     },
     "web": {
       "favicon": "./assets/images/favicon.png",
@@ -93,17 +87,11 @@
         }
       ]
     ],
+    "owner": "harmm",
     "extra": {
-      "router": {
-        "asyncRoutes": {
-          "web": true
-        }
-      },
-      "supportsRTL": false,
       "eas": {
-        "projectId": "f1218cd3-f668-49df-971e-de9c2179e200"
+        "projectId": "f1218cd3-f668-49df-971e-de9c2179e280"
       }
-    },
-    "owner": "harmm"
+    }
   }
 }

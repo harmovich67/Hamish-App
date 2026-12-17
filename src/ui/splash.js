@@ -2,10 +2,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, ClipPath, Defs, Ellipse, G, Line, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { sfx } from '../lib/fx';
 import { F } from '../theme/tokens';
 import data from './splash-data.json';
+import inkData from './splash-ink.json';
 
 const SPEED = 700;
 const LAG = 12;
@@ -96,17 +97,20 @@ function penAt(t) {
   return { x: TAG.r - e * (TAG.r - TAG.l), y: TAG.y + Math.sin(e * 34) * 3.4 - 2.2 * Math.abs(Math.sin(e * 17)), lift: 0, rot: Math.sin(e * 26) * 2.2 };
 }
 
-const circle = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
+// كشف الحبر: قطع Path جاهزة (متحسّبة مسبقاً من تقاطع الحرف مع ضربة القلم) بدل ClipPath متحرّك،
+// لأن ClipPath اللي بيتغيّر كل فريم بيفشل على أندرويد وكلمة "هامش" كانت بتختفي.
+const INK = inkData.strokes;
 
 function revealPath(t) {
-  let d = 'M-10 -10h0.1v0.1z';
+  let d = '';
   data.strokes.forEach((s, i) => {
     const { a, d: dur } = TL.starts[i];
     if (t < a) return;
     const tt = ease.sine(clamp((t - a) / dur));
     const len = Math.max(0, tt * s.len - LAG * (1 - tt * tt * tt));
     const last = Math.round((len / s.len) * (s.pts.length - 1));
-    for (let k = 0; k <= last; k += 1) d += circle(s.pts[k][0], s.pts[k][1], s.w / 2);
+    const pieces = INK[i];
+    for (let k = 0; k <= last; k += 1) d += pieces[k];
   });
   return d;
 }
@@ -288,16 +292,11 @@ export function Splash({ onDone }) {
             <Credit t={t} u={u} />
             <Svg style={{ position: 'absolute', left: -60 * u, top: -200 * u }} width={460 * u} height={640 * u} viewBox="-60 -200 460 640">
               <Defs>
-                <ClipPath id="reveal"><Path d={reveal} /></ClipPath>
                 <Grad id="gold" stops={[['0', '#FBEBAA'], ['0.45', '#D9A82B'], ['1', '#8E6A12']]} />
                 <Grad id="grip" stops={[['0', '#0b1020'], ['0.4', '#2d3868'], ['1', '#0b1020']]} />
                 <Grad id="barrel" stops={[['0', '#0c1430'], ['0.38', '#27397f'], ['0.52', '#3b54ab'], ['0.78', '#16225a'], ['1', '#0a1030']]} />
               </Defs>
-              <G clipPath="url(#reveal)">
-                <G transform={data.matrix}>
-                  {data.glyphs.map((g) => <Path key={g.t} d={g.d} transform={g.t} fill={ink} />)}
-                </G>
-              </G>
+              {reveal ? <Path d={reveal} fill={ink} /> : null}
               {flD ? <Path d={flD} fill="none" stroke={ink} strokeWidth={2.1} strokeLinecap="round" strokeLinejoin="round" /> : null}
               {pen && t < TL.writeEnd + 0.3 ? <Pen pen={pen} ink={ink} /> : null}
               <Ellipse cx={-50} cy={-190} rx={0.1} ry={0.1} fill="none" />

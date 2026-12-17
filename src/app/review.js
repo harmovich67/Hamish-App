@@ -4,7 +4,7 @@ import { Animated, PanResponder, Pressable, ScrollView, useWindowDimensions, Vie
 import { addDays, arDate, arNum, dayKey } from '../lib/ar';
 import { toast } from '../lib/events';
 import { haptic, sfx } from '../lib/fx';
-import { addCard, dueCards, removeCard, review } from '../lib/srs';
+import { addCardManual, cardMessage, dueCards, removeCard, review } from '../lib/srs';
 import { useStore } from '../store/store';
 import { useTheme } from '../theme/theme';
 import { F } from '../theme/tokens';
@@ -15,7 +15,7 @@ import { Page } from '../ui/paper';
 import { Btn, InkTitle, MNote } from '../ui/sketch';
 import { Field, T } from '../ui/text';
 
-const ORIGIN = { lesson: '📖 درس', feed: '📰 خبر', bug: '🐞 bug', challenge: '🧩 تحدي', code_review: '🖍 مراجعة كود', chat: '💬 سؤال', manual: '✍ بإيدك' };
+const ORIGIN = { lesson: '📖 درس', feed: '📰 خبر', bug: '🐞 bug', challenge: '🧩 تحدي', code_review: '🖍 مراجعة كود', chat: '💬 سؤال', manual: '✍ بإيدك', interview: '🎤 إنترفيو', scratch: '📐 مسودّة', spot_bug: '🕵️ صيد أخطاء', share: '✂ قصاصة' };
 
 function Deck({ card, position, left, onGrade }) {
   const t = useTheme();
@@ -159,9 +159,9 @@ export default function Review() {
 
   const save = () => {
     if (!front.trim() || !back.trim()) return toast('اكتب الوش والضهر الأول ✍️', 'error');
-    const ok = addCard(front, back);
-    toast(ok ? 'الكارت اتضاف — هيظهرلك في المراجعة 🗂' : 'الكارت ده عندك قبل كده');
-    if (ok) { setFront(''); setBack(''); }
+    const [msg, kind] = cardMessage(addCardManual(front, back));
+    toast(msg, kind);
+    if (kind !== 'error') { setFront(''); setBack(''); }
   };
 
   return (
@@ -216,15 +216,24 @@ export default function Review() {
 
       {cards.length ? (
         <View style={{ marginTop: 22 }}>
-          <Pressable accessibilityRole="button" onPress={() => setShowAll((v) => !v)}>
-            <T v="small" c="inkBlue" style={{ textDecorationLine: 'underline' }}>{showAll ? 'اقفل صندوق الكروت' : `صندوق الكروت (${arNum(cards.length)})`}</T>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: showAll }} onPress={() => setShowAll((v) => !v)} style={{ minHeight: 44, justifyContent: 'center' }}>
+            <T v="small" c="inkBlue" style={{ textDecorationLine: 'underline' }}>{showAll ? 'اقفل صندوق الكروت' : `🗂 كل كروتي (${arNum(cards.length)})`}</T>
           </Pressable>
           {showAll ? cards.slice(0, 60).map((c) => (
             <View key={c.id} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, borderBottomWidth: 1, borderColor: t.rule, borderStyle: 'dashed', paddingVertical: 6 }}>
-              <T v="body" numberOfLines={2} style={{ flex: 1, fontSize: 15, lineHeight: 26 }}>{c.front}</T>
+              <View style={{ flex: 1 }}>
+                <T v="body" numberOfLines={2} style={{ fontSize: 15, lineHeight: 26 }}>{c.front}</T>
+                <View style={{ flexDirection: 'row-reverse', gap: 8, alignItems: 'center' }}>
+                  <View style={{ backgroundColor: c.due <= today ? t.hlYellow : t.hlBlue, borderRadius: 3, paddingHorizontal: 7 }}>
+                    <T v="tiny" style={{ color: t.ink }}>{c.due <= today ? 'النهارده' : arDate(c.due, false)}</T>
+                  </View>
+                  <T v="tiny" c="pencil">{ORIGIN[c.origin] || ''}</T>
+                </View>
+              </View>
               <Btn icon="trash" iconOnly small label="امسح الكارت" variant="ghost" onPress={async () => { if (await confirm('تمسح الكارت ده؟', c.front.slice(0, 120))) removeCard(c.id); }} />
             </View>
           )) : null}
+          {showAll && cards.length > 60 ? <T v="small" c="pencil" style={{ paddingTop: 8 }}>…ومعاهم كمان {arNum(cards.length - 60)} كارت</T> : null}
         </View>
       ) : null}
     </Page>

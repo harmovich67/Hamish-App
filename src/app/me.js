@@ -6,7 +6,7 @@ import { arNum, dayKey, seeded } from '../lib/ar';
 import { makePlan } from '../lib/actions';
 import { exportData, importData } from '../lib/backup';
 import { FIELDS, LEVELS, STACK_CHOICES, STICKERS } from '../lib/content';
-import { toast } from '../lib/events';
+import { sharePaper, toast } from '../lib/events';
 import { sourceList } from '../lib/feeds';
 import { haptic, sfx } from '../lib/fx';
 import { checkKey } from '../lib/gemini';
@@ -337,6 +337,23 @@ export default function Me() {
         [Object.values(pages).filter((p) => p.feedback).length, 'تحدي'],
         [codeReviews, 'مراجعة كود'],
       ]} />
+      <View style={{ alignItems: 'flex-end', paddingTop: 12 }}>
+        <Btn
+          title="قصّ بطاقة كشكولك وشاركها"
+          icon="scissors"
+          small
+          variant="ghost"
+          onPress={() => sharePaper({
+            badge: '📓 بطاقة كشكولي',
+            title: `كشكول ${profile.name}`,
+            score: `🔥${currentStreak(progress)}`,
+            verdict: `${FIELDS[profile.field] || profile.field} · ${LEVELS[profile.level]}`,
+            body: [profile.goal && `الهدف: ${profile.goal}`, `صفحة ${arNum(Math.floor(progress.xp / 100) % 50 + 1)} من الكشكول · ${arNum(progress.xp)} XP`, Object.keys(progress.stickers).length ? `الستيكرز: ${Object.keys(progress.stickers).map((k) => STICKERS[k]?.[0]).join(' ')}` : ''].filter(Boolean).join('\n'),
+            note: `ستريك ${arNum(currentStreak(progress))} · دروس ${arNum(Object.values(lessons).filter((l) => l.completedAt).length)} · مراجعات ${arNum(progress.reviews)}`,
+            filename: 'hamish-me.png',
+          })}
+        />
+      </View>
 
       <Section title="الكشكول اتملا قد إيه؟" note="كل ١٠٠ XP = صفحة · كل ٥٠ صفحة = كشكول كامل على الرف">
         <PageMeter xp={progress.xp} />

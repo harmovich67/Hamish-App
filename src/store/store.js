@@ -19,6 +19,9 @@ export const defaults = () => ({
   journal: { days: {}, bugs: [], reflections: [] },
   reviews: { list: [] },
   me: { memory: [], plan: null, memoryDay: null, highlights: [] },
+  interview: { progress: {}, extra: [], refreshAt: 0, xpDay: null, xpCount: 0, lang: 'ar' },
+  scratch: { drawings: {}, reviews: [] },
+  hunts: { list: [] },
   ai: { models: { pro: 'gemini-3.6-flash', lite: 'gemini-3.5-flash-lite' }, auto: true, available: [], usage: {}, cool: {} },
 });
 

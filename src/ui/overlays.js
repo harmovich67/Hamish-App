@@ -5,7 +5,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { seeded } from '../lib/ar';
 import { onAnnounce, toast } from '../lib/events';
 import { haptic, sfx } from '../lib/fx';
-import { addCard } from '../lib/srs';
+import { draftCard } from '../lib/actions';
+import { addCardManual, cardMessage } from '../lib/srs';
+import { useStore } from '../store/store';
 import { uid } from '../store/store';
 import { useTheme } from '../theme/theme';
 import { ICard, Sticky } from './cards';
@@ -118,8 +120,10 @@ export function Sheet({ visible, onClose, children }) {
 }
 
 export function NewCardSheet({ preset, onClose }) {
+  const hasKey = useStore((s) => s.ai.hasKey);
   const [front, setFront] = useState('');
   const [back, setBack] = useState('');
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (preset) {
       setFront(preset.front || '');
@@ -127,10 +131,24 @@ export function NewCardSheet({ preset, onClose }) {
     }
   }, [preset]);
   const save = () => {
-    if (!front.trim() || !back.trim()) return toast('اكتب الوش والضهر الأول ✍️', 'error');
-    const ok = addCard(front, back, preset.origin || 'manual');
-    toast(ok ? 'الكارت اتضاف للمراجعة 🗂️' : 'الكارت ده عندك قبل كده');
-    onClose();
+    const [msg, kind] = cardMessage(addCardManual(front, back, preset?.origin || 'manual'));
+    toast(msg, kind);
+    if (kind !== 'error') onClose();
+  };
+  const raw = preset?.rawText || front;
+  const polish = async () => {
+    if (!hasKey) return toast('الصياغة الذكية محتاجة مفتاح Gemini من صفحة «أنا».', 'error');
+    if (!String(raw || '').trim()) return toast('اكتب أو حدد نص الأول ✍️', 'error');
+    setBusy(true);
+    try {
+      const r = await draftCard(preset?.rawText || `${front}\n${back}`.trim(), preset?.context || '');
+      setFront(r.front);
+      setBack(r.back);
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Sheet visible={!!preset} onClose={onClose}>
@@ -138,8 +156,9 @@ export function NewCardSheet({ preset, onClose }) {
         <Field label="وش الكارت (السؤال)" value={front} onChangeText={setFront} multiline maxLength={500} />
         <Field label="ضهر الكارت (الإجابة)" value={back} onChangeText={setBack} multiline maxLength={1500} />
       </ICard>
-      <View style={{ flexDirection: 'row-reverse', gap: 12, justifyContent: 'center', paddingVertical: 8 }}>
+      <View style={{ flexDirection: 'row-reverse', gap: 12, justifyContent: 'center', paddingVertical: 8, flexWrap: 'wrap' }}>
         <Btn title="احفظ الكارت" icon="cards" variant="primary" onPress={save} />
+        {preset?.rawText ? <Btn title="صيغها بـ هامش" icon="sparkle" variant="ghost" busy={busy} onPress={polish} /> : null}
         <Btn title="إلغاء" variant="ghost" onPress={onClose} />
       </View>
     </Sheet>

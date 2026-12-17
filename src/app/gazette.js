@@ -17,7 +17,10 @@ import { Writing } from '../ui/extras';
 import { Page } from '../ui/paper';
 import { Btn, MNote } from '../ui/sketch';
 import { T } from '../ui/text';
+import { RedPill } from '../ui/thread';
+import { forNews } from '../lib/redthread';
 import { openNews } from './index';
+import { router } from 'expo-router';
 
 const TONES = { 'hl-yellow': 'hlYellow', 'hl-green': 'hlGreen', 'hl-blue': 'hlBlue', 'hl-pink': 'hlPink' };
 
@@ -41,6 +44,7 @@ function toggleSave(item) {
 function Item({ item, saved }) {
   const t = useTheme();
   const rtl = /[\u0600-\u06FF]/.test(item.title);
+  const thread = item.manual ? null : forNews(item);
   return (
     <View style={{ paddingVertical: 14, borderBottomWidth: 1, borderStyle: 'dashed', borderColor: t.rule }}>
       {item.mine ? <MNote top={16}>يخصك ✓</MNote> : null}
@@ -55,6 +59,12 @@ function Item({ item, saved }) {
       <Pressable accessibilityRole="link" onPress={() => openNews(item)}>
         <T v="bold" ltr={!rtl} style={{ textAlign: rtl ? 'right' : 'left', lineHeight: 30 }}>{item.title}</T>
       </Pressable>
+      {thread ? (
+        <Pressable accessibilityRole="link" hitSlop={6} onPress={() => thread.href && router.push(thread.href)} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, minHeight: 34 }}>
+          <RedPill />
+          <T v="tiny" c="inkSoft" numberOfLines={1} style={{ flex: 1 }}>{thread.label}: «{thread.snippet}»</T>
+        </Pressable>
+      ) : null}
       {item.summary ? (
         <>
           <T v="body" c="inkSoft" style={{ fontSize: 15.5, lineHeight: 29 }}>{item.summary}</T>
@@ -168,6 +178,9 @@ export default function Gazette() {
         <Btn icon="refresh" iconOnly label="هات الجديد" small busy={!!busy} onPress={refresh} />
       </View>
       {busy ? <Writing label={busy} /> : null}
+      <Pressable accessibilityRole="link" onPress={() => router.push('/share')} style={{ minHeight: 40, justifyContent: 'center' }}>
+        <T v="small" c="inkBlue" style={{ textDecorationLine: 'underline' }}>✂ قصّ رابط خارجي بإيدك</T>
+      </Pressable>
 
       {cat === 'all' ? (
         <View style={{ marginTop: 8 }}>

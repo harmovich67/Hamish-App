@@ -41,3 +41,28 @@ export const dueCards = (list, today = dayKey()) =>
   list.filter((c) => c.due <= today).sort((a, b) => b.lapses - a.lapses || a.due.localeCompare(b.due));
 
 export const weakCards = (list) => list.filter((c) => c.lapses > 0).sort((a, b) => b.lapses - a.lapses).slice(0, 4);
+
+/** إضافة يدوية: لو الكارت موجود بنفس الوش بنرجّعه للمراجعة النهارده (زي الموقع). بيرجّع { status: 'new' | 'pulled' | 'waiting' | 'invalid' } */
+export function addCardManual(front, back, origin = 'manual') {
+  const f = String(front || '').trim().slice(0, 500);
+  const b = String(back || '').trim().slice(0, 1500);
+  if (!f || !b) return { status: 'invalid' };
+  const today = dayKey();
+  const dup = getState().cards.list.find((c) => c.front === f);
+  if (dup) {
+    if (dup.due > today) {
+      update('cards', (s) => ({ ...s, list: s.list.map((c) => (c.id === dup.id ? { ...c, due: today } : c)) }));
+      return { status: 'pulled', was: dup.due };
+    }
+    return { status: 'waiting' };
+  }
+  addCard(f, b, origin);
+  return { status: 'new' };
+}
+
+export function cardMessage(res) {
+  if (res.status === 'new') return ['اتضاف كارت جديد للمراجعة 🗂', 'success'];
+  if (res.status === 'pulled') return ['الكارت ده موجود عندك بالفعل — رجّعته للمراجعة النهارده 🔁', 'info'];
+  if (res.status === 'waiting') return ['الكارت ده موجود بالفعل ومستنيك في المراجعة 👌', 'info'];
+  return ['اكتب وش وضهر الكارت الأول ✍️', 'error'];
+}

@@ -49,6 +49,7 @@ export function Header() {
 export const TABS = [
   { path: '/', label: 'اليوم', icon: 'sun', color: 'tabToday' },
   { path: '/books', label: 'الكشاكيل', icon: 'book', color: 'tabBooks', light: true },
+  { path: '/interview', label: 'إنترفيو', icon: 'quiz', color: 'tabInterview' },
   { path: '/gazette', label: 'الجريدة', icon: 'news', color: 'tabGazette' },
   { path: '/review', label: 'المراجعة', icon: 'cards', color: 'tabReview', badge: true },
   { path: '/me', label: 'أنا', icon: 'face', color: 'tabMe' },
@@ -56,7 +57,8 @@ export const TABS = [
 
 export function tabFor(path) {
   if (path.startsWith('/books') || path.startsWith('/notebook') || path.startsWith('/lesson')) return '/books';
-  if (path.startsWith('/gazette')) return '/gazette';
+  if (path.startsWith('/interview')) return '/interview';
+  if (path.startsWith('/gazette') || path.startsWith('/share')) return '/gazette';
   if (path.startsWith('/review')) return '/review';
   if (path.startsWith('/me') || path.startsWith('/journal')) return '/me';
   if (path === '/') return '/';
@@ -97,7 +99,7 @@ function Tab({ tab, active, badge, onPress }) {
         style={{ height: 64, borderTopLeftRadius: 12, borderTopRightRadius: 12, backgroundColor: t[tab.color], alignItems: 'center', paddingTop: 7, opacity: active ? 1 : 0.88, boxShadow: `0px -2px 8px -3px ${t.shadow}` }}
       >
         <Icon name={tab.icon} size={21} color={fg} />
-        <T v="tiny" center style={{ fontFamily: F.handBold, color: fg, fontSize: 12.5, lineHeight: 20 }}>{tab.label}</T>
+        <T v="tiny" center style={{ fontFamily: F.handBold, color: fg, fontSize: 12, lineHeight: 20 }} numberOfLines={1}>{tab.label}</T>
         {active ? <View style={{ width: 26, height: 4, borderRadius: 4, backgroundColor: fg, opacity: 0.75 }} /> : null}
         {badge ? (
           <View style={{ position: 'absolute', top: -6, right: 4, minWidth: 22, height: 22, borderRadius: 11, backgroundColor: t.dark ? '#B3243A' : '#9E1B32', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 }}>
@@ -120,7 +122,7 @@ export function TabBar() {
   if (keyboard) return null;
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: TAB_H + insets.bottom + 8 }}>
-      <View pointerEvents="box-none" style={{ flexDirection: 'row-reverse', alignItems: 'flex-start', gap: 4, paddingHorizontal: 8, paddingTop: 8, height: TAB_H + 8, overflow: 'visible' }}>
+      <View pointerEvents="box-none" style={{ flexDirection: 'row-reverse', alignItems: 'flex-start', gap: 3, paddingHorizontal: 6, paddingTop: 8, height: TAB_H + 8, overflow: 'visible' }}>
         {TABS.map((tab) => (
           <Tab key={tab.path} tab={tab} active={active === tab.path} badge={tab.badge ? due : 0} onPress={() => { haptic('tap'); sfx('flip'); goTab(tab.path, path); }} />
         ))}

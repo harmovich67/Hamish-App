@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, Pressable, View } from 'react-native';
 import { arDate, arNum, dayKey, timeAgo } from '../lib/ar';
 import { buildDaily, gradeChallenge } from '../lib/daily';
-import { askNewCard, stamp, toast } from '../lib/events';
+import { dailyPick } from '../lib/interview';
+import { dailyThreads } from '../lib/redthread';
+import { askNewCard, openScratch, sharePaper, stamp, toast } from '../lib/events';
 import { continueLesson } from '../lib/notebooks';
 import { activity } from '../lib/progress';
 import { dueCards } from '../lib/srs';
@@ -16,8 +18,12 @@ import { CodeBlock } from '../ui/code';
 import { Writing } from '../ui/extras';
 import { Markdown } from '../ui/markdown';
 import { Page } from '../ui/paper';
+import { Score } from '../ui/score';
+import { ThreadCard } from '../ui/thread';
 import { Btn, Highlight, InkTitle, MNote, Wave } from '../ui/sketch';
 import { Field, T } from '../ui/text';
+
+const plain = (md) => String(md || '').replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 300);
 
 export function openNews(item) {
   const today = dayKey();
@@ -27,18 +33,38 @@ export function openNews(item) {
     update('progress', (s) => ({ ...s, newsDay: today, newsCount: count + 1 }));
     activity('news');
   }
+  if (String(item.url).startsWith('hamesh://')) return;
   Linking.openURL(item.url).catch(() => toast('مقدرتش أفتح الرابط', 'error'));
 }
 
-export function Score({ score, size = 92 }) {
-  const t = useTheme();
+export { Score };
+
+function OfflineBanner({ page, hasKey, busy, onRetry }) {
+  const code = page.errorCode ?? (page.error === 'no_key' ? -1 : 0);
+  let msg;
+  let action = null;
+  if (!hasKey || code === -1) {
+    msg = 'هامش لسه نايم 😴 — حط مفتاح Gemini (مجاني) عشان يكتبلك صفحة مخصوصة ليك كل يوم. لحد ما تعمل كده، دي صفحة من الكشكول الاحتياطي.';
+    action = <Btn title="حط مفتاحي دلوقتي" icon="sparkle" small variant="primary" onPress={() => router.push('/me')} />;
+  } else if (code === 429) {
+    msg = 'المفتاح متوصّل ✓ بس جوجل بتقول إنك وصلت لحد الاستخدام (quota) دلوقتي. دي صفحة من الكشكول الاحتياطي لحد ما يتجدد.';
+    action = <Btn title="جرّب دلوقتي" icon="refresh" small variant="ghost" busy={busy} onPress={onRetry} />;
+  } else if (code >= 500 || code === 503) {
+    msg = 'جوجل مضغوطة دلوقتي — دي صفحة من الكشكول الاحتياطي، وهامش هيجرّب تاني تلقائياً.';
+    action = <Btn title="جرّب دلوقتي" icon="refresh" small variant="ghost" busy={busy} onPress={onRetry} />;
+  } else if (code === 400 || code === 403 || code === 404) {
+    msg = page.error || 'في مشكلة في المفتاح أو الموديل — راجعهم من صفحة «أنا».';
+    action = <Btn title="افتح «أنا»" icon="sparkle" small variant="primary" onPress={() => router.push('/me')} />;
+  } else {
+    msg = 'حصلت مشكلة مؤقتة مع الـ AI — دي صفحة من الكشكول الاحتياطي، وهامش هيجرّب تاني تلقائياً.';
+    action = <Btn title="جرّب تاني" icon="refresh" small variant="ghost" busy={busy} onPress={onRetry} />;
+  }
   return (
-    <View accessibilityLabel={`الدرجة ${score} من ١٠`} style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-6deg' }] }}>
-      <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, borderWidth: 3, borderColor: t.redPen, borderTopLeftRadius: size * 0.55, borderTopRightRadius: size * 0.46, borderBottomRightRadius: size * 0.52, borderBottomLeftRadius: size * 0.44 }} />
-      <View style={{ position: 'absolute', left: 3, top: -2, right: -2, bottom: 2, borderWidth: 1, borderColor: t.redPen, borderRadius: size / 2, transform: [{ rotate: '8deg' }] }} />
-      <T v="h1" center c="redPen" style={{ lineHeight: 40, fontSize: size * 0.36 }}>{arNum(score)}</T>
-      <T v="small" center c="redPen" style={{ lineHeight: 18 }}>/١٠</T>
-    </View>
+    <Dashed>
+      <T v="note" c="redPen" style={{ fontSize: 15.5, lineHeight: 29 }}>{msg}</T>
+      {page.error && page.error !== 'no_key' && code !== 429 && code < 500 ? <T v="small" c="redPen">{page.error}</T> : null}
+      <View style={{ alignItems: 'flex-end', paddingTop: 8 }}>{action}</View>
+    </Dashed>
   );
 }
 
@@ -79,8 +105,9 @@ function Challenge({ page }) {
       <View style={{ backgroundColor: t.paperWhite, marginTop: 8, borderRadius: 3, paddingHorizontal: 10, boxShadow: `0px 8px 18px -12px ${t.shadow}` }}>
         <Field value={answer} onChangeText={setAnswer} multiline mono ltr placeholder="اكتب حلك هنا" minHeight={180} style={{ marginBottom: 0 }} inputStyle={{ borderBottomWidth: 0 }} />
       </View>
-      <View style={{ paddingTop: 14, alignItems: 'flex-end' }}>
+      <View style={{ paddingTop: 14, flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
         <Btn title={page.answer ? 'صحّح تاني' : 'حليتها — صحّحلي'} icon="pen-red" variant="primary" onPress={grade} busy={busy} />
+        <Btn title="شخبط فكرتك" icon="ruler" small variant="ghost" onPress={() => openScratch()} />
       </View>
       {busy ? <Writing label="هامش بيصحّح بالقلم الأحمر" /> : null}
       {fb && !busy ? (
@@ -108,6 +135,8 @@ export default function Today() {
   const feeds = useStore((s) => s.feeds.items);
   const hasKey = useStore((s) => s.ai.hasKey);
   useStore((s) => s.notebooks);
+  useStore((s) => s.interview.progress);
+  useStore((s) => s.journal);
   const [day, setDay] = useState(dayKey());
   const [busy, setBusy] = useState(false);
   const page = pages[day];
@@ -138,6 +167,8 @@ export default function Today() {
   const dayNo = Object.keys(pages).length || 1;
   const picks = (p?.news_picks || []).map((pick) => ({ pick, n: feeds.find((i) => i.nid === Number(pick.feed_item_id)) })).filter((x) => x.n);
   const c = p?.concept || {};
+  const iq = dailyPick();
+  const threads = dailyThreads(2);
 
   return (
     <Page seed={`today-${day}`} onRefresh={() => build(true)}>
@@ -152,19 +183,7 @@ export default function Today() {
             <MNote top={16}>{`يوم\n${arNum(dayNo)}`}</MNote>
             <T v="h1">صفحة النهارده</T>
             <T v="note" c="inkBlue">{p.greeting}</T>
-            {p.offline ? (
-              <Dashed>
-                <T v="note" c="redPen" style={{ fontSize: 15.5, lineHeight: 29 }}>
-                  {hasKey ? 'الـ AI مش متاح دلوقتي، فدي صفحة من الكشكول الاحتياطي.' : 'هامش لسه نايم 😴 — حط مفتاح Gemini (مجاني) عشان يكتبلك صفحة مخصوصة ليك كل يوم. لحد ما تعمل كده، دي صفحة من الكشكول الاحتياطي.'}
-                </T>
-                {page.error && page.error !== 'no_key' ? <T v="small" c="redPen">{page.error}</T> : null}
-                <View style={{ alignItems: 'flex-end', paddingTop: 8 }}>
-                  {hasKey
-                    ? <Btn title="جرّب تاني" icon="refresh" small variant="ghost" busy={busy} onPress={() => build(true)} />
-                    : <Btn title="حط المفتاح" icon="sparkle" small variant="primary" onPress={() => router.push('/me')} />}
-                </View>
-              </Dashed>
-            ) : null}
+            {p.offline ? <OfflineBanner page={page} hasKey={hasKey} busy={busy} onRetry={() => build(true)} /> : null}
           </View>
 
           <View style={{ marginTop: 26 }}>
@@ -176,8 +195,31 @@ export default function Today() {
             <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10, paddingTop: 6 }}>
               <Btn title="اعمله كارت" icon="cards" small variant="ghost" onPress={() => askNewCard({ front: `اشرح: ${c.title}`, back: c.explain_md })} />
               <Btn title="اشرحلي أكتر" icon="chat" small variant="ghost" onPress={() => router.push({ pathname: '/ask', params: { q: `اشرحلي أكتر: ${c.title}`, mode: 'explain' } })} />
+              <Btn title="قصّ وشارك" icon="scissors" small variant="ghost" onPress={() => sharePaper({ badge: '📌 سطر اليوم · هامش', title: c.title, body: plain(c.explain_md), code: c.code || '', note: c.margin_note || '', filename: 'hamish-today.png' })} />
             </View>
           </View>
+
+          {iq ? (
+            <View style={{ marginTop: 26 }}>
+              <Sticky tape color="stickyOrange" tilt={1.2} onPress={() => router.push({ pathname: '/interview', params: { open: iq.id } })} label={`سؤال إنترفيو النهارده: ${iq.q_ar}`}>
+                <T v="h2">🎤 سؤال إنترفيو النهارده</T>
+                <T v="bold" style={{ fontSize: 16, lineHeight: 28 }}>{iq.q_ar}</T>
+                {iq.q_en ? <T v="tiny" ltr style={{ fontSize: 13.5, lineHeight: 22 }}>{iq.q_en}</T> : null}
+                <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 5, paddingTop: 2 }}>
+                  {[1, 2, 3].map((n) => <View key={n} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: n <= iq.level ? t.redPen : 'transparent', borderWidth: 1.5, borderColor: t.redPen }} />)}
+                </View>
+                <T v="small" c="redPen">جاوب بكلامك الأول، وبعدين قارن ←</T>
+              </Sticky>
+            </View>
+          ) : null}
+
+          {threads.length ? (
+            <View style={{ marginTop: 22 }}>
+              <InkTitle color="redPen">📎 الخيط الأحمر</InkTitle>
+              <T v="small" c="inkSoft" style={{ paddingBottom: 6 }}>حاجات من اللي سجّلته بتتربط بحاجات جديدة النهارده.</T>
+              {threads.map((th, i) => <ThreadCard key={i} th={th} />)}
+            </View>
+          ) : null}
 
           {picks.length ? (
             <View style={{ marginTop: 28 }}>

@@ -6,7 +6,7 @@ import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { arNum, timeAgo } from '../lib/ar';
 import { reviewCode } from '../lib/actions';
 import { FOCUS, LANGS } from '../lib/content';
-import { toast } from '../lib/events';
+import { sharePaper, toast } from '../lib/events';
 import { haptic, sfx } from '../lib/fx';
 import { useStore } from '../store/store';
 import { useTheme } from '../theme/theme';
@@ -14,11 +14,12 @@ import { F } from '../theme/tokens';
 import { Dashed, GridPaper } from '../ui/cards';
 import { CodeLine, copyText, tokenize } from '../ui/code';
 import { Writing } from '../ui/extras';
+import { HuntPanel } from '../ui/hunt';
 import { Page } from '../ui/paper';
 import { Back } from '../ui/nav';
 import { Btn, InkTitle, Sticker } from '../ui/sketch';
 import { Field, T } from '../ui/text';
-import { Score } from './index';
+import { Score } from '../ui/score';
 
 const KINDS = { bug: 'Bug', perf: 'أداء', style: 'ستايل', security: 'أمان', praise: 'حلو' };
 const MARKS = { praise: '✓', bug: '✗', security: '⚠', perf: '⏱', style: '↖' };
@@ -107,6 +108,13 @@ function Result({ review, onBack }) {
       <View style={{ flexDirection: 'row-reverse', gap: 12, paddingTop: 18 }}>
         <Btn title="كود تاني" icon="pencil" small variant="ghost" onPress={onBack} />
         <Btn title="انسخ الكود" icon="copy" small variant="ghost" onPress={() => copyText(review.code)} />
+        <Btn
+          title="قصّ الورقة وشاركها"
+          icon="scissors"
+          small
+          variant="ghost"
+          onPress={() => sharePaper({ badge: `🖍️ القلم الأحمر · ${review.lang}`, title: 'تصحيح الكود من هامش', score: `${r.score ?? 0}/10`, verdict: r.verdict, body: r.summary, code: review.code, note: notes[0] ? `سطر ${notes[0].line_start}: ${notes[0].note}` : '', filename: `hamish-review-${review.lang}.png` })}
+        />
       </View>
     </View>
   );
@@ -131,6 +139,7 @@ export default function CodeReview() {
   const [focus, setFocus] = useState('all');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState('review');
   const [openId, setOpenId] = useState(params.id ? String(params.id) : null);
   const open = history.find((h) => h.id === openId);
 
@@ -164,12 +173,19 @@ export default function CodeReview() {
       {Platform.OS !== 'web' ? <ShareReceiver onText={receive} /> : null}
       <Back label="اسأل هامش" to="/ask" />
       <T v="h1" c="redPen">القلم الأحمر</T>
-      <T v="note" c="inkSoft">الصق كودك وهامش هيصححه زي المدرس — ملاحظات حمرا جنب كل سطر.</T>
-      {!hasKey ? (
+      <T v="note" c="inkSoft">{mode === 'hunt' ? 'العب دور المدرس: لاقي الأخطاء المستخبية في الكود.' : 'الصق كودك وهامش هيصححه زي المدرس — ملاحظات حمرا جنب كل سطر.'}</T>
+      {!open && !busy ? (
+        <View style={{ flexDirection: 'row-reverse', gap: 10, paddingTop: 10 }}>
+          <Sticker label="🖍️ صحّحلي كودي" tone="hlPink" selected={mode === 'review'} onPress={() => setMode('review')} />
+          <Sticker label="🕵️ امسك إنت القلم الأحمر" tone="hlYellow" selected={mode === 'hunt'} onPress={() => setMode('hunt')} />
+        </View>
+      ) : null}
+      {mode === 'hunt' && !open && !busy ? <HuntPanel /> : null}
+      {mode === 'review' && !hasKey ? (
         <Dashed><T v="note" c="redPen" style={{ fontSize: 15.5 }}>القلم الأحمر محتاج مفتاح Gemini من صفحة «أنا».</T></Dashed>
       ) : null}
 
-      {busy ? (
+      {mode === 'hunt' && !open && !busy ? null : busy ? (
         <Writing label="هامش ماسك القلم الأحمر وبيقرا كودك" />
       ) : open ? (
         <Result key={open.id} review={open} onBack={() => { setOpenId(null); setCode(''); }} />
@@ -196,7 +212,7 @@ export default function CodeReview() {
         </View>
       )}
 
-      {history.length && !busy ? (
+      {history.length && !busy && (mode === 'review' || open) ? (
         <View style={{ marginTop: 26 }}>
           <InkTitle>مراجعات قديمة</InkTitle>
           {history.slice(0, 10).map((h) => (

@@ -58,6 +58,7 @@ export function buildDaily({ force = false } = {}) {
     let payload;
     let model = 'offline';
     let error = null;
+    let errorCode = 0;
     if (key) {
       try {
         const { pages } = getState().daily;
@@ -75,8 +76,9 @@ export function buildDaily({ force = false } = {}) {
         model = r.model;
       } catch (e) {
         error = e.message;
+        errorCode = Number(e.code) || 0;
       }
-    } else error = 'no_key';
+    } else { error = 'no_key'; errorCode = -1; }
     if (!payload) {
       if (existing && !existing.payload.offline) return existing;
       payload = fallbackPage(news);
@@ -86,7 +88,7 @@ export function buildDaily({ force = false } = {}) {
     if (!payload.news_picks.length) payload.news_picks = fallbackPage(news).news_picks;
 
     const sameChallenge = existing?.payload.challenge?.title === payload.challenge?.title;
-    const page = { date: today, at: Date.now(), model, error, payload, answer: sameChallenge ? existing.answer : '', feedback: sameChallenge ? existing.feedback : null };
+    const page = { date: today, at: Date.now(), model, error, errorCode, payload, answer: sameChallenge ? existing.answer : '', feedback: sameChallenge ? existing.feedback : null };
     update('daily', (d) => {
       const pages = { ...d.pages, [today]: page };
       for (const k of Object.keys(pages).sort().slice(0, -40)) delete pages[k];

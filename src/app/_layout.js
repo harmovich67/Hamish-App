@@ -22,6 +22,8 @@ import { flush, hydrate, useStore } from '../store/store';
 import { useTheme } from '../theme/theme';
 import { Fab, TabBar } from '../ui/nav';
 import { Overlays } from '../ui/overlays';
+import { ScratchHost } from '../ui/scratch';
+import { ShareCardHost } from '../ui/sharecard';
 import { Splash } from '../ui/splash';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -63,10 +65,13 @@ function Shell() {
         <Stack.Screen name="ask" options={{ animation: 'slide_from_bottom', animationDuration: 260 }} />
         <Stack.Screen name="code-review" options={{ animation: 'slide_from_left', animationDuration: 260 }} />
         <Stack.Screen name="journal" options={{ animation: 'slide_from_left', animationDuration: 260 }} />
+        <Stack.Screen name="share" options={{ animation: 'slide_from_bottom', animationDuration: 260 }} />
       </Stack>
       {showNav ? <Fab /> : null}
       {showNav ? <TabBar /> : null}
+      <ScratchHost />
       <Overlays />
+      <ShareCardHost />
     </View>
   );
 }
