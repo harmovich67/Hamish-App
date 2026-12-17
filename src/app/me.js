@@ -1,0 +1,407 @@
+// أنا: غلاف الكشكول، الأرقام، خريطة المهارات، الستيكرز، الخطة، والإعدادات
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { Linking, Pressable, View } from 'react-native';
+import { arNum, dayKey, seeded } from '../lib/ar';
+import { makePlan } from '../lib/actions';
+import { exportData, importData } from '../lib/backup';
+import { FIELDS, LEVELS, STACK_CHOICES, STICKERS } from '../lib/content';
+import { toast } from '../lib/events';
+import { sourceList } from '../lib/feeds';
+import { haptic, sfx } from '../lib/fx';
+import { checkKey } from '../lib/gemini';
+import { setKey } from '../lib/key';
+import { scheduleReminders } from '../lib/notify';
+import { currentStreak } from '../lib/progress';
+import { replaceAll, update, useStore } from '../store/store';
+import { useTheme } from '../theme/theme';
+import { F } from '../theme/tokens';
+import { Dashed, GridPaper, ICard, Sticky } from '../ui/cards';
+import { Ruler, Signature, Writing } from '../ui/extras';
+import { Icon } from '../ui/icons';
+import { confirm } from '../ui/overlays';
+import { Page } from '../ui/paper';
+import { SkillMap, skillNodes } from '../ui/skillmap';
+import { Btn, Chips, InkTitle, MNote, Sticker, STICKER_TONES } from '../ui/sketch';
+import { Field, T } from '../ui/text';
+
+const Section = ({ title, color, note, mark, children }) => (
+  <View style={{ marginTop: 28 }}>
+    {mark ? <MNote top={4}>{mark}</MNote> : null}
+    <InkTitle color={color}>{title}</InkTitle>
+    {note ? <T v="small">{note}</T> : null}
+    {children}
+  </View>
+);
+
+const Label = ({ children }) => <T v="small" style={{ paddingTop: 12, paddingBottom: 4 }}>{children}</T>;
+
+function Cover({ profile, stickers, notebooks }) {
+  const t = useTheme();
+  return (
+    <View style={{ marginTop: 6, backgroundColor: t.cover1, borderTopLeftRadius: 6, borderBottomLeftRadius: 6, borderTopRightRadius: 16, borderBottomRightRadius: 16, padding: 18, boxShadow: `-5px 10px 18px -8px ${t.shadow}` }}>
+      <View style={{ position: 'absolute', right: 9, top: 9, bottom: 9, borderRightWidth: 1.5, borderStyle: 'dashed', borderColor: 'rgba(255,255,255,0.4)' }} />
+      <View style={{ flexDirection: 'row', gap: 4, minHeight: Object.keys(stickers).length ? 36 : 4, paddingLeft: 4 }}>
+        {Object.keys(stickers).slice(0, 4).map((code) => (
+          <T key={code} style={{ fontSize: 26, lineHeight: 36, transform: [{ rotate: `${seeded(code, -20, 20)}deg` }] }}>{STICKERS[code]?.[0]}</T>
+        ))}
+      </View>
+      <View style={{ backgroundColor: '#FFFDF6', borderRadius: 3, padding: 14, marginTop: 6, transform: [{ rotate: '-1deg' }] }}>
+        <T v="small" style={{ color: '#4B5670' }}>هذا الكشكول ملك:</T>
+        <T v="h1" style={{ color: '#1F2A44', fontFamily: F.ruqaa, fontSize: 30, lineHeight: 52 }}>{profile.name}</T>
+        <T v="small" style={{ color: '#4B5670' }}>{FIELDS[profile.field] || profile.field} · {LEVELS[profile.level]}</T>
+        {profile.signature?.length ? <View style={{ alignSelf: 'flex-start' }}><Signature strokes={profile.signature} width={130} height={49} color="#233F8A" /></View> : null}
+      </View>
+      <T v="note" style={{ color: '#fff', paddingTop: 12 }}>الكشكول رقم {arNum(notebooks + 1)} — سنة {arNum(new Date().getFullYear())}</T>
+      {profile.goal ? <T v="small" style={{ color: 'rgba(255,255,255,0.85)' }}>الهدف: {profile.goal}</T> : null}
+    </View>
+  );
+}
+
+function Stats({ items }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', marginTop: 22, rowGap: 10 }}>
+      {items.map(([n, label], i) => (
+        <View key={label} style={{ width: '33.33%', paddingHorizontal: 4 }}>
+          <View style={{ backgroundColor: t.paperWhite, borderRadius: 4, paddingVertical: 8, alignItems: 'center', transform: [{ rotate: `${i % 2 ? 0.8 : -0.8}deg` }], boxShadow: `0px 5px 10px -7px ${t.shadow}` }}>
+            <T v="h1" center c="inkBlue" style={{ lineHeight: 40 }}>{arNum(n)}</T>
+            <T v="tiny" center style={{ lineHeight: 18 }}>{label}</T>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function PageMeter({ xp }) {
+  const t = useTheme();
+  const page = Math.floor(xp / 100) % 50;
+  const rows = Array.from({ length: 5 }, (_, r) => Array.from({ length: 10 }, (__, c) => r * 10 + c));
+  return (
+    <View accessibilityLabel={`صفحة ${page + 1} من ٥٠`} accessible>
+      <View style={{ paddingTop: 10, gap: 5 }}>
+        {rows.map((row) => (
+          <View key={row[0]} style={{ flexDirection: 'row-reverse', gap: 5 }}>
+            {row.map((i) => (
+              <View key={i} style={{ flex: 1, aspectRatio: 0.72, borderRadius: 2, borderWidth: 1.2, borderColor: i <= page ? t.inkBlue : t.rule, backgroundColor: i < page ? t.inkBlue : t.paperWhite, overflow: 'hidden', justifyContent: 'flex-end' }}>
+                {i === page ? <View style={{ height: `${xp % 100}%`, backgroundColor: t.inkBlue, opacity: 0.55 }} /> : null}
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+      <T v="note" c="inkBlue" style={{ paddingTop: 6 }}>صفحة {arNum(page + 1)} من ٥٠</T>
+    </View>
+  );
+}
+
+function Plan({ plan, hasKey }) {
+  const t = useTheme();
+  const [busy, setBusy] = useState(false);
+  const make = async () => {
+    if (!hasKey) return toast('الخطة محتاجة مفتاح Gemini.', 'error');
+    setBusy(true);
+    try {
+      await makePlan();
+      sfx('flip');
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggle = (key) => {
+    haptic('light');
+    update('me', (m) => ({ ...m, plan: { ...m.plan, done: { ...m.plan.done, [key]: !m.plan.done?.[key] } } }));
+  };
+  return (
+    <Section title="خطة أول ٣٠ يوم" color="greenPen">
+      {plan ? (
+        <>
+          <GridPaper style={{ marginTop: 12, padding: 12 }}>
+            {(plan.weeks || []).map((w, wi) => (
+              <View key={wi} style={{ paddingBottom: 10 }}>
+                <T v="bold">الأسبوع {arNum(wi + 1)}: {w.theme}</T>
+                {(w.days || []).map((d) => {
+                  const key = `${wi}-${d.day}`;
+                  const ok = !!plan.done?.[key];
+                  return (
+                    <Pressable key={key} accessibilityRole="checkbox" accessibilityState={{ checked: ok }} onPress={() => toggle(key)} style={{ flexDirection: 'row-reverse', gap: 8, alignItems: 'flex-start', minHeight: 36, paddingVertical: 3 }}>
+                      <T v="note" c={ok ? 'greenPen' : 'pencil'} style={{ width: 52, fontSize: 14 }}>{ok ? '✓' : '○'} يوم {arNum(d.day)}</T>
+                      <T v="body" style={[{ flex: 1, fontSize: 14.5, lineHeight: 25 }, ok && { textDecorationLine: 'line-through', color: t.inkSoft }]}>{d.task} <T v="tiny" c="pencil">({arNum(d.minutes)} د)</T></T>
+                    </Pressable>
+                  );
+                })}
+                <T v="note" c="redPen">🏁 {w.milestone}</T>
+              </View>
+            ))}
+          </GridPaper>
+          {plan.suggested_notebooks?.length ? (
+            <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, alignItems: 'center', paddingTop: 12 }}>
+              <T v="small">كشاكيل مقترحة:</T>
+              {plan.suggested_notebooks.map((s, i) => <Sticker key={s} label={s} tone={STICKER_TONES[i % 4]} onPress={() => router.push('/books')} />)}
+            </View>
+          ) : null}
+        </>
+      ) : null}
+      {busy ? <Writing label="هامش بيرسم الخطة" /> : (
+        <View style={{ alignItems: 'flex-end', paddingTop: 12 }}>
+          <Btn title={plan ? 'اعمل خطة جديدة' : 'اعملي خطة'} icon="sparkle" small variant={plan ? 'ghost' : 'primary'} onPress={make} />
+        </View>
+      )}
+    </Section>
+  );
+}
+
+function Settings({ profile }) {
+  const set = (patch) => update('profile', patch);
+  const remind = async (patch) => {
+    const next = { ...profile, ...patch };
+    try {
+      const ok = await scheduleReminders({ enabled: next.reminders, studyTime: next.studyTime, name: next.name });
+      if (!ok) {
+        set({ ...patch, reminders: false });
+        toast('الإشعارات مقفولة — افتحها من إعدادات الموبايل.', 'error');
+        return;
+      }
+      set(patch);
+      if ('reminders' in patch) toast(patch.reminders ? `هفكّرك كل يوم ${next.studyTime === 'morning' ? '٩ الصبح' : '٩ بالليل'} ⏰` : 'وقّفت التذكير');
+    } catch (e) {
+      toast('مقدرتش أظبط التذكير على الموبايل ده.', 'error');
+    }
+  };
+  return (
+    <Section title="الإعدادات" mark="⚙">
+      <Field label="الاسم" value={profile.name} onChangeText={(v) => set({ name: v })} maxLength={60} style={{ marginTop: 10 }} />
+      <Field label="الهدف" value={profile.goal} onChangeText={(v) => set({ goal: v })} maxLength={200} />
+      <Label>المجال</Label>
+      <Chips options={Object.entries(FIELDS).map(([value, label]) => ({ value, label }))} value={profile.field} onChange={(field) => set({ field })} />
+      <Label>المستوى</Label>
+      <Ruler value={profile.level} onChange={(level) => set({ level })} labels={LEVELS} />
+      <Label>الستاك</Label>
+      <Chips multi options={Object.entries(STACK_CHOICES).map(([value, label]) => ({ value, label }))} value={profile.stack} onChange={(stack) => set({ stack })} />
+      <Label>الإضاءة</Label>
+      <Chips options={[{ value: 'system', label: 'زي الجهاز', emoji: '📱' }, { value: 'light', label: 'كشكول الصبح', emoji: '☀️' }, { value: 'dark', label: 'كشكول بالليل', emoji: '🌙' }]} value={profile.theme} onChange={(theme) => set({ theme })} />
+      <Label>وقت المذاكرة</Label>
+      <Chips options={[{ value: 15, label: '١٥ د' }, { value: 30, label: '٣٠ د' }, { value: 60, label: 'ساعة' }]} value={profile.dailyMinutes} onChange={(dailyMinutes) => set({ dailyMinutes })} />
+      <View style={{ paddingTop: 10 }}>
+        <Chips options={[{ value: 'morning', label: 'الصبح', emoji: '☀️' }, { value: 'evening', label: 'بالليل', emoji: '🌙' }]} value={profile.studyTime} onChange={(studyTime) => remind({ studyTime })} />
+      </View>
+      <Label>الموبايل</Label>
+      <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 9 }}>
+        <Sticker emoji="⏰" label="تذكير يومي" tone="hlGreen" selected={profile.reminders} onPress={() => remind({ reminders: !profile.reminders })} />
+        <Sticker emoji="📳" label="اهتزاز" tone="hlBlue" selected={profile.haptics} onPress={() => set({ haptics: !profile.haptics })} />
+        <Sticker emoji="🔊" label="أصوات الورق والقلم" selected={profile.sfx} onPress={() => { set({ sfx: !profile.sfx }); if (!profile.sfx) setTimeout(() => sfx('flip'), 60); }} />
+      </View>
+    </Section>
+  );
+}
+
+function Sources() {
+  const t = useTheme();
+  const feeds = useStore((s) => s.feeds);
+  const stack = useStore((s) => s.profile.stack);
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState('');
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState('article');
+  const sources = useMemo(() => sourceList(), [feeds.custom, stack]);
+  const on = sources.filter((s) => !feeds.off[s.url]).length;
+
+  const toggle = (s) => update('feeds', (f) => {
+    const off = { ...f.off };
+    if (off[s.url]) delete off[s.url];
+    else off[s.url] = true;
+    return { ...f, off };
+  });
+  const add = () => {
+    const clean = url.trim();
+    if (!/^https?:\/\/[^\s]+\.[^\s]+/i.test(clean)) return toast('اكتب رابط RSS كامل يبدأ بـ https://', 'error');
+    if (sources.some((s) => s.url === clean)) return toast('المصدر ده عندك قبل كده');
+    let host = clean;
+    try { host = new URL(clean).hostname.replace(/^www\./, ''); } catch { /* keep */ }
+    update('feeds', (f) => ({ ...f, custom: [...f.custom, { name: name.trim() || host, url: clean, category, tags: [] }], lastFetch: 0 }));
+    setUrl('');
+    setName('');
+    toast('المصدر اتضاف — هيظهر في الجريدة 📰');
+  };
+
+  return (
+    <Section title="مصادر الجريدة" color="inkBlue">
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((o) => !o)} style={{ minHeight: 40, justifyContent: 'center' }}>
+        <T v="small" c="inkBlue" style={{ textDecorationLine: 'underline' }}>{open ? 'اقفل القايمة' : `${arNum(on)} مصدر شغال من ${arNum(sources.length)} — اعرضهم`}</T>
+      </Pressable>
+      {open ? sources.map((s) => (
+        <View key={s.url} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
+          <Pressable accessibilityRole="switch" accessibilityState={{ checked: !feeds.off[s.url] }} accessibilityLabel={s.name} onPress={() => toggle(s)} style={{ flex: 1, flexDirection: 'row-reverse', alignItems: 'center', gap: 8, minHeight: 40 }}>
+            <T v="body" c={feeds.off[s.url] ? 'pencil' : 'greenPen'}>{feeds.off[s.url] ? '○' : '✓'}</T>
+            <T v="small" ltr numberOfLines={1} style={{ flex: 1, textAlign: 'right', color: t.ink }}>{s.name}</T>
+            {feeds.status[s.url] && feeds.status[s.url] !== 'ok' ? <T v="small" c="redPen">⚠</T> : null}
+          </Pressable>
+          {s.custom ? (
+            <Btn icon="trash" iconOnly small variant="ghost" label="امسح المصدر" onPress={async () => { if (await confirm('تمسح المصدر؟', s.name)) update('feeds', (f) => ({ ...f, custom: f.custom.filter((c) => c.url !== s.url) })); }} />
+          ) : null}
+        </View>
+      )) : null}
+      <ICard title="ضيف مصدر (RSS / Atom)" right={<Icon name="plus" size={20} />}>
+        <Field value={url} onChangeText={setUrl} ltr placeholder="https://example.com/feed.xml" autoCapitalize="none" autoCorrect={false} keyboardType="url" accessibilityLabel="رابط المصدر" />
+        <Field value={name} onChangeText={setName} placeholder="الاسم" maxLength={80} accessibilityLabel="اسم المصدر" />
+        <Chips options={[['article', 'مقالات'], ['news', 'أخبار'], ['release', 'إصدارات'], ['tool', 'أدوات'], ['security', 'أمن'], ['ai', 'AI']].map(([value, label]) => ({ value, label }))} value={category} onChange={setCategory} />
+        <View style={{ alignItems: 'flex-start', paddingTop: 10 }}><Btn title="ضيف" small variant="blue" onPress={add} /></View>
+      </ICard>
+    </Section>
+  );
+}
+
+function Brain() {
+  const ai = useStore((s) => s.ai);
+  const [key, setKeyText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const usage = ai.usage[dayKey()] || { calls: 0, in: 0, out: 0 };
+
+  const save = async () => {
+    const value = key.trim();
+    if (value.length < 20) return toast('المفتاح شكله ناقص — انسخه كله.', 'error');
+    setBusy(true);
+    try {
+      await setKey(value);
+      await checkKey();
+      setKeyText('');
+      haptic('success');
+      toast('هامش صحي ✨ المفتاح شغال.');
+    } catch (e) {
+      if (e.code === 400 || e.code === 403) await setKey('');
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section title="مخ هامش (Gemini)" color="cover4">
+      <T v="body">الحالة: {ai.hasKey ? <T v="body" c="greenPen">✓ متوصل</T> : <T v="body" c="redPen">✗ مفيش مفتاح</T>}</T>
+      {!ai.hasKey ? (
+        <Dashed>
+          <T v="note" c="redPen" style={{ fontSize: 15.5, lineHeight: 28 }}>هات مفتاح مجاني من Google AI Studio، انسخه والصقه هنا. بيتحفظ مشفّر على موبايلك بس.</T>
+        </Dashed>
+      ) : null}
+      <Field label={ai.hasKey ? 'غيّر المفتاح' : 'المفتاح'} value={key} onChangeText={setKeyText} ltr secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="AIza…" style={{ marginTop: 10 }} />
+      <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10 }}>
+        <Btn title="احفظ المفتاح" small variant="primary" busy={busy} onPress={save} />
+        <Btn title="هات مفتاح" icon="external" small variant="ghost" onPress={() => Linking.openURL('https://aistudio.google.com/apikey')} />
+        {ai.hasKey ? <Btn title="شيل المفتاح" small variant="ghost" onPress={async () => { if (await confirm('تشيل المفتاح من الموبايل؟', 'هامش هيقف لحد ما تحط واحد تاني.', 'شيله')) setKey(''); }} /> : null}
+      </View>
+      {ai.hasKey ? (
+        <View style={{ paddingTop: 10 }}>
+          <T v="small">الشغل التقيل: <T v="code" ltr>{ai.models.pro}</T></T>
+          <T v="small">الشغل الخفيف: <T v="code" ltr>{ai.models.lite}</T></T>
+          <T v="small">النهارده: {arNum(usage.in + usage.out)} token · {arNum(usage.calls)} نداء</T>
+          <View style={{ alignItems: 'flex-start', paddingTop: 8 }}>
+            <Btn title="حدّث أسماء الموديلات" icon="refresh" small variant="ghost" onPress={async () => { try { await checkKey(); toast('الموديلات متحدثة ✓'); } catch (e) { toast(e.message, 'error'); } }} />
+          </View>
+        </View>
+      ) : null}
+    </Section>
+  );
+}
+
+export default function Me() {
+  const t = useTheme();
+  const profile = useStore((s) => s.profile);
+  const progress = useStore((s) => s.progress);
+  const { list, lessons } = useStore((s) => s.notebooks);
+  const codeReviews = useStore((s) => s.reviews.list.length);
+  const pages = useStore((s) => s.daily.pages);
+  const me = useStore((s) => s.me);
+  const hasKey = useStore((s) => s.ai.hasKey);
+  const nodes = useMemo(() => skillNodes(profile, list, lessons, STACK_CHOICES), [profile.stack, profile.level, list, lessons]);
+
+  const wipe = async () => {
+    if (!(await confirm('تقطّع الكشكول كله؟', 'الكشاكيل والكروت واليوميات والمفتاح هيتمسحوا ومش هيرجعوا. صدّر نسخة الأول لو محتاجها.', 'قطّعه'))) return;
+    sfx('tear');
+    await scheduleReminders({ enabled: false }).catch(() => {});
+    await setKey('');
+    await replaceAll({});
+    router.replace('/welcome');
+  };
+
+  return (
+    <Page seed="me">
+      <Cover profile={profile} stickers={progress.stickers} notebooks={Math.floor(progress.xp / 5000)} />
+      <Stats items={[
+        [currentStreak(progress), `🔥 ستريك · أحسن ${arNum(progress.bestStreak)}`],
+        [progress.xp, 'XP'],
+        [Object.values(lessons).filter((l) => l.completedAt).length, 'درس خلص'],
+        [progress.reviews, 'مراجعة كارت'],
+        [Object.values(pages).filter((p) => p.feedback).length, 'تحدي'],
+        [codeReviews, 'مراجعة كود'],
+      ]} />
+
+      <Section title="الكشكول اتملا قد إيه؟" note="كل ١٠٠ XP = صفحة · كل ٥٠ صفحة = كشكول كامل على الرف">
+        <PageMeter xp={progress.xp} />
+      </Section>
+
+      <Section title="خريطة المهارات" color="inkBlue" note="اسمك في النص، والمهارات حواليك. كل ما الدايرة اتملت بالخطوط كتر، يبقى مستواك فيها أعلى.">
+        <SkillMap name={profile.name} nodes={nodes} />
+      </Section>
+
+      <Section title="الستيكرز" color="cover4">
+        <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', paddingTop: 12, rowGap: 14 }}>
+          {Object.entries(STICKERS).map(([code, [emoji, label, desc]]) => {
+            const has = !!progress.stickers[code];
+            return (
+              <Pressable key={code} accessibilityRole="button" accessibilityLabel={`${label}: ${desc}${has ? '' : ' (لسه)'}`} onPress={() => toast(`${emoji} ${desc}`)} style={{ width: '25%', alignItems: 'center', opacity: has ? 1 : 0.35, transform: [{ rotate: `${seeded(code, -8, 8)}deg` }] }}>
+                <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: has ? t.paperWhite : 'transparent', borderWidth: has ? 0 : 1.5, borderStyle: 'dashed', borderColor: t.pencil, alignItems: 'center', justifyContent: 'center', boxShadow: has ? `0px 5px 9px -5px ${t.shadow}` : undefined }}>
+                  <T center style={{ fontSize: 26, lineHeight: 38 }}>{emoji}</T>
+                </View>
+                <T v="tiny" center numberOfLines={2} style={{ lineHeight: 18 }}>{label}</T>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Section>
+
+      <Plan plan={me.plan} hasKey={hasKey} />
+
+      <View style={{ marginTop: 26 }}>
+        <Sticky tape tilt={-1.5} onPress={() => router.push('/journal')}>
+          <T v="h2">📔 يومياتي</T>
+          <T v="small">اكتب يومك + كشكول الأخطاء</T>
+        </Sticky>
+        <Sticky tape color="stickyPink" tilt={1.4} delay={80} onPress={() => router.push('/code-review')}>
+          <T v="h2">🖍️ القلم الأحمر</T>
+          <T v="small">هامش يصحح كودك</T>
+        </Sticky>
+      </View>
+
+      {me.memory.length ? (
+        <Section title="هامش فاكر عنك">
+          {me.memory.slice(0, 10).map((m) => (
+            <Pressable key={m.id} accessibilityRole="button" accessibilityLabel={`${m.note} — دوس عشان ينساها`} onPress={async () => { if (await confirm('هامش ينسى دي؟', m.note, 'انساها')) update('me', (s) => ({ ...s, memory: s.memory.filter((x) => x.id !== m.id) })); }}>
+              <T v="note" c="inkBlue">• {m.note}</T>
+            </Pressable>
+          ))}
+        </Section>
+      ) : null}
+
+      <Settings profile={profile} />
+      <Sources />
+      <Brain />
+
+      <View style={{ marginTop: 30, gap: 12 }}>
+        <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 12 }}>
+          <Btn title="صدّر بياناتي" icon="download" small variant="ghost" onPress={() => exportData().catch((e) => toast(e.message, 'error'))} />
+          <Btn title="استرجع نسخة" icon="upload" small variant="ghost" onPress={async () => {
+            if (!(await confirm('تسترجع نسخة؟', 'البيانات الحالية هتتبدل باللي في الملف.', 'استرجع'))) return;
+            try { if (await importData()) toast('الكشكول رجع زي ما كان ✓'); } catch (e) { toast(e.message, 'error'); }
+          }} />
+        </View>
+        <Pressable accessibilityRole="button" onPress={wipe} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
+          <T v="small" c="redPen" style={{ textDecorationLine: 'underline' }}>قطّع الكشكول كله (مسح البيانات)</T>
+        </Pressable>
+        <T v="tiny" center c="pencil" style={{ paddingTop: 10 }}>من إبداع سعيد محمود</T>
+      </View>
+    </Page>
+  );
+}
