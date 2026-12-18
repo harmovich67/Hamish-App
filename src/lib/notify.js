@@ -16,6 +16,7 @@ const CHANNELS = {
   streak: { name: 'حماية الستريك', importance: 'HIGH' },
   interview: { name: 'سؤال الإنترفيو', importance: 'DEFAULT' },
   test: { name: 'تجربة', importance: 'DEFAULT' },
+  remind: { name: 'فكّرني', importance: 'HIGH' },
 };
 
 if (Platform.OS !== 'web') {
@@ -99,6 +100,12 @@ export function buildPlan({ profile, progress, cards, now = new Date() }) {
   return out;
 }
 
+/** بيلغي إشعارات الخطة التلقائية بس — تذكيرات «فكّرني» (id بيبدأ بـ remind-) بتفضل زي ما هي */
+async function cancelAuto() {
+  const all = await Notifications.getAllScheduledNotificationsAsync();
+  await Promise.all(all.filter((n) => !String(n.identifier).startsWith('remind-')).map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier).catch(() => {})));
+}
+
 let chain = Promise.resolve();
 
 /** بيلغي القديم ويجدول الخطة الجديدة. بيرجّع { ok, granted, count } */
@@ -106,7 +113,7 @@ export function syncNotifications({ ask = false } = {}) {
   chain = chain.catch(() => {}).then(async () => {
     if (Platform.OS === 'web') return { ok: true, granted: true, count: 0 };
     const { profile, progress, cards } = getState();
-    await Notifications.cancelAllScheduledNotificationsAsync();
+    await cancelAuto();
     if (!profile.reminders) return { ok: true, granted: await notificationsGranted(), count: 0 };
     const granted = await ensurePermission(ask);
     if (!granted) return { ok: false, granted: false, count: 0 };
@@ -124,7 +131,7 @@ export function syncNotifications({ ask = false } = {}) {
 /** توافق مع النداء القديم */
 export async function scheduleReminders({ enabled }) {
   if (!enabled) {
-    if (Platform.OS !== 'web') await Notifications.cancelAllScheduledNotificationsAsync();
+    if (Platform.OS !== 'web') await cancelAuto();
     return true;
   }
   return (await syncNotifications({ ask: true })).granted;

@@ -206,6 +206,9 @@ function Settings({ profile }) {
         <Sticker emoji="📳" label="اهتزاز" tone="hlBlue" selected={profile.haptics} onPress={() => set({ haptics: !profile.haptics })} />
         <Sticker emoji="🔊" label="أصوات الورق والقلم" selected={profile.sfx} onPress={() => { set({ sfx: !profile.sfx }); if (!profile.sfx) setTimeout(() => sfx('flip'), 60); }} />
       </View>
+      <View style={{ flexDirection: 'row-reverse', paddingTop: 12 }}>
+        <Btn title="فكّرني بحاجة (تاريخ ووقت)" icon="bell" small variant="primary" onPress={() => router.push('/remind')} />
+      </View>
       {profile.reminders ? (
         <View>
           <Label>الساعة اللي أفكّرك فيها</Label>

@@ -3,7 +3,9 @@ import { Fragment, useMemo } from 'react';
 import { Linking, View } from 'react-native';
 import { useTheme } from '../theme/theme';
 import { F } from '../theme/tokens';
+import { inlineParts } from '../lib/seltext';
 import { CodeBlock } from './code';
+import { SText, partProps } from './seltext';
 import { InkTitle } from './sketch';
 import { Span, T } from './text';
 
@@ -33,23 +35,17 @@ export function parseBlocks(src) {
   return out;
 }
 
-const INLINE = /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
-
 export function Inline({ text, mark }) {
   const t = useTheme();
-  const parts = String(text).split(INLINE).filter(Boolean);
-  return parts.map((p, i) => {
-    if (p.startsWith('`')) return <Span key={i} f="mono" size={13.5} style={{ backgroundColor: t.hlBlue }}>{` ${p.slice(1, -1)} `}</Span>;
-    if (p.startsWith('**') || p.startsWith('__')) return <Span key={i} f="sansBold" style={{ backgroundColor: t.hlYellow }}>{p.slice(2, -2).replace(/`/g, '')}</Span>;
-    const link = /^\[([^\]]+)\]\((https?:[^)]+)\)$/.exec(p);
-    if (link) return <Span key={i} c="inkBlue" style={{ textDecorationLine: 'underline' }} onPress={() => Linking.openURL(link[2])} accessibilityRole="link">{link[1]}</Span>;
-    const at = mark ? p.indexOf(mark) : -1;
-    if (at >= 0) return <Fragment key={i}>{p.slice(0, at)}<Span style={{ backgroundColor: t.hlYellow, fontFamily: F.sansMed }}>{mark}</Span>{p.slice(at + mark.length)}</Fragment>;
-    return <Fragment key={i}>{p}</Fragment>;
+  return inlineParts(text, mark).map((p, i) => {
+    if (p.k === 'plain') return <Fragment key={i}>{p.t}</Fragment>;
+    const props = partProps(p.k, t);
+    if (p.k === 'link') return <Span key={i} {...props} onPress={() => Linking.openURL(p.u)} accessibilityRole="link">{p.t}</Span>;
+    return <Span key={i} {...props}>{p.t}</Span>;
   });
 }
 
-export function Markdown({ children, mark, v = 'body', c, ltr }) {
+export function Markdown({ children, mark, v = 'body', c, ltr, sel = true }) {
   const blocks = useMemo(() => parseBlocks(children), [children]);
   return (
     <View>
@@ -60,18 +56,18 @@ export function Markdown({ children, mark, v = 'body', c, ltr }) {
           return (
             <View key={i} style={{ flexDirection: ltr ? 'row' : 'row-reverse', gap: 8 }}>
               <T v={v} c="redPen" ltr={ltr} style={{ fontFamily: F.handBold }}>{b.n ? `${b.n}.` : '•'}</T>
-              <T v={v} c={c} ltr={ltr} selectable style={{ flex: 1 }}><Inline text={b.text} mark={mark} /></T>
+              <SText text={b.text} mark={mark} sel={sel} v={v} c={c} ltr={ltr} style={{ flex: 1 }} />
             </View>
           );
         }
         if (b.type === 'quote') {
           return (
             <View key={i} style={ltr ? { borderLeftWidth: 3, borderColor: '#B9CFE8', paddingLeft: 10 } : { borderRightWidth: 3, borderColor: '#B9CFE8', paddingRight: 10 }}>
-              <T v="note" c="inkSoft" ltr={ltr} selectable><Inline text={b.text} mark={mark} /></T>
+              <SText text={b.text} mark={mark} sel={sel} v="note" c="inkSoft" ltr={ltr} />
             </View>
           );
         }
-        return <T key={i} v={v} c={c} ltr={ltr} selectable style={{ marginBottom: 8 }}><Inline text={b.text} mark={mark} /></T>;
+        return <SText key={i} text={b.text} mark={mark} sel={sel} v={v} c={c} ltr={ltr} style={{ marginBottom: 8 }} />;
       })}
     </View>
   );

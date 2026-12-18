@@ -60,7 +60,7 @@ export function tabFor(path) {
   if (path.startsWith('/interview')) return '/interview';
   if (path.startsWith('/gazette') || path.startsWith('/share')) return '/gazette';
   if (path.startsWith('/review')) return '/review';
-  if (path.startsWith('/me') || path.startsWith('/journal')) return '/me';
+  if (path.startsWith('/me') || path.startsWith('/journal') || path.startsWith('/remind')) return '/me';
   if (path === '/') return '/';
   return null;
 }

@@ -18,12 +18,14 @@ import { AppState, BackHandler, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { syncKeyFlag } from '../lib/key';
 import { syncNotifications, urlFromResponse } from '../lib/notify';
+import { syncReminders } from '../lib/remind';
 import { flush, getState, hydrate, useStore } from '../store/store';
 import { useTheme } from '../theme/theme';
 import { Fab, TabBar } from '../ui/nav';
 import { Overlays } from '../ui/overlays';
 import { ScratchHost } from '../ui/scratch';
 import { ShareCardHost } from '../ui/sharecard';
+import { SelectionHost } from '../ui/selbar';
 import { Splash } from '../ui/splash';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -69,6 +71,7 @@ function Shell() {
         <Stack.Screen name="code-review" options={{ animation: 'slide_from_left', animationDuration: 260 }} />
         <Stack.Screen name="journal" options={{ animation: 'slide_from_left', animationDuration: 260 }} />
         <Stack.Screen name="share" options={{ animation: 'slide_from_bottom', animationDuration: 260 }} />
+        <Stack.Screen name="remind" options={{ animation: 'slide_from_bottom', animationDuration: 260 }} />
       </Stack>
       {showNav ? <Fab /> : null}
       {showNav ? <TabBar /> : null}
@@ -76,6 +79,7 @@ function Shell() {
       <ScratchHost />
       <Overlays />
       <ShareCardHost />
+      <SelectionHost />
     </View>
   );
 }
@@ -97,6 +101,7 @@ export default function Root() {
       if (s !== 'active') flush();
       // بنعيد حساب الإشعارات كل ما التطبيق يفتح/يتقفل عشان عدّاد الكروت والستريك يبقوا حقيقيين
       if (getState().profile.reminders) syncNotifications().catch(() => {});
+      if (s === 'active') syncReminders().catch(() => {});
     });
     return () => sub.remove();
   }, []);
@@ -107,6 +112,7 @@ export default function Root() {
     SplashScreen.hideAsync().catch(() => {});
     // تجديد الإشعارات (بتتمسح لو الموبايل اتعمله تحديث)
     if (getState().profile.reminders) syncNotifications().catch(() => {});
+    syncReminders().catch(() => {});
   }, [loaded]);
 
   if (!loaded) return null;

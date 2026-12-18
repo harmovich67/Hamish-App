@@ -242,7 +242,7 @@ export default function Ask() {
           {streaming ? (
             <View accessibilityLiveRegion="polite">
               <MNote top={4}>{'هامش\n✍'}</MNote>
-              {live ? <Markdown c="inkBlue">{`${live} ▌`}</Markdown> : <T v="note" c="inkBlue">{reading ? 'هامش بيقرا الصورة ويدوّر على مراجع… 🔎' : 'هامش بيكتب… ✍️'}</T>}
+              {live ? <Markdown c="inkBlue" sel={false}>{`${live} ▌`}</Markdown> : <T v="note" c="inkBlue">{reading ? 'هامش بيقرا الصورة ويدوّر على مراجع… 🔎' : 'هامش بيكتب… ✍️'}</T>}
             </View>
           ) : null}
         </View>

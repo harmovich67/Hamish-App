@@ -20,7 +20,7 @@ import { Markdown } from '../ui/markdown';
 import { Page } from '../ui/paper';
 import { Score } from '../ui/score';
 import { ThreadCard } from '../ui/thread';
-import { AiErrorBox, kindFromCode } from '../ui/aierror';
+import { kindFromCode } from '../ui/aierror';
 import { Btn, Highlight, InkTitle, MNote, Wave } from '../ui/sketch';
 import { Field, T } from '../ui/text';
 
@@ -40,18 +40,21 @@ export function openNews(item) {
 
 export { Score };
 
+// أول الهوم: الزائر مبيشوفش أي حاجة عن Gemini أو المفاتيح أو أسماء الموديلات.
+// من غير مفتاح → الصفحة الاحتياطية بتظهر عادي من غير أي رسالة. وفي أي عطل تاني → سطر ودود + «جرّب تاني».
+// التفاصيل التقنية (المفتاح، الموديلات) موجودة في «أنا» ← مخ هامش.
 function OfflineBanner({ page, busy, onRetry }) {
   const kind = page.errorKind || kindFromCode(page.errorCode ?? 0, page.error);
-  const note = kind === 'nokey' ? 'هامش لسه نايم 😴 — حط مفتاح Gemini (مجاني) عشان يكتبلك صفحة مخصوصة ليك كل يوم. لحد ما تعمل كده، دي صفحة من الكشكول الاحتياطي.' : null;
+  if (kind === 'nokey') return null;
   return (
-    <AiErrorBox
-      kind={kind}
-      message={note || page.error}
-      tried={page.tried || []}
-      prefix={kind === 'nokey' ? '' : 'دي صفحة من الكشكول الاحتياطي لحد ما يتحل.'}
-      busy={busy}
-      onRetry={kind === 'nokey' ? null : onRetry}
-    />
+    <Dashed>
+      <T v="note" c="redPen" style={{ fontSize: 15.5, lineHeight: 29 }}>هامش مشغول شوية دلوقتي — دي صفحة من الكشكول الاحتياطي لحد ما يرجع.</T>
+      {onRetry ? (
+        <View style={{ flexDirection: 'row-reverse', paddingTop: 8 }}>
+          <Btn title="جرّب تاني" icon="refresh" small variant="ghost" busy={busy} onPress={onRetry} />
+        </View>
+      ) : null}
+    </Dashed>
   );
 }
 
@@ -65,7 +68,7 @@ function Challenge({ page }) {
   const fb = page.feedback;
   const grade = async () => {
     if (!answer.trim()) return toast('اكتب حلك الأول ✍️', 'error');
-    if (!hasKey) return toast('التصحيح محتاج مفتاح Gemini من صفحة «أنا».', 'error');
+    if (!hasKey) return toast('التصحيح محتاج تفعّل مخ هامش من صفحة «أنا».', 'error');
     setBusy(true);
     try {
       const r = await gradeChallenge(answer);
@@ -96,6 +99,7 @@ function Challenge({ page }) {
         <Btn title={page.answer ? 'صحّح تاني' : 'حليتها — صحّحلي'} icon="pen-red" variant="primary" onPress={grade} busy={busy} />
         <Btn title="شخبط فكرتك" icon="ruler" small variant="ghost" onPress={() => openScratch()} />
         <Btn title="صوّر لهامش" icon="camera" small variant="ghost" onPress={() => router.push({ pathname: '/ask', params: { snap: '1' } })} />
+        <Btn title="فكّرني" icon="bell" small variant="ghost" onPress={() => router.push('/remind')} />
       </View>
       {busy ? <Writing label="هامش بيصحّح بالقلم الأحمر" /> : null}
       {fb && !busy ? (
@@ -133,9 +137,9 @@ export default function Today() {
     setBusy(true);
     try {
       const p = await buildDaily({ force });
-      if (force && p.payload.offline && p.error && p.error !== 'no_key') toast(p.error, 'error');
-    } catch (e) {
-      toast(e.message, 'error');
+      if (force && p.payload.offline && p.error && p.error !== 'no_key') toast('هامش مشغول دلوقتي — جرّب بعد شوية.', 'error');
+    } catch {
+      toast('هامش مشغول دلوقتي — جرّب بعد شوية.', 'error');
     } finally {
       setBusy(false);
     }

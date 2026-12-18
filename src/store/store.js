@@ -22,6 +22,7 @@ export const defaults = () => ({
   interview: { progress: {}, extra: [], refreshAt: 0, xpDay: null, xpCount: 0, lang: 'ar' },
   scratch: { drawings: {}, reviews: [] },
   hunts: { list: [] },
+  remind: { list: [] },
   ai: { models: { pro: 'gemini-3.6-flash', lite: 'gemini-3.5-flash-lite' }, auto: true, available: [], availableAt: 0, usage: {}, cool: {}, creditsUntil: {}, hasKey2: false, active: null, lastFail: null },
 });
 
