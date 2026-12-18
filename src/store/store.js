@@ -8,7 +8,7 @@ export const defaults = () => ({
   profile: {
     onboarded: false, name: '', field: 'backend', level: 2, stack: ['php', 'javascript'], goal: '',
     dailyMinutes: 30, studyTime: 'evening', signature: [], theme: 'system', sfx: false, haptics: true,
-    reminders: false, challengeLevel: 2, createdAt: null,
+    reminders: false, remindHour: null, nDaily: true, nReview: true, nStreak: true, nInterview: false, challengeLevel: 2, createdAt: null,
   },
   progress: { xp: 0, streak: 0, bestStreak: 0, lastDay: null, leaveWeek: null, stickers: {}, activity: {}, newsDay: null, newsCount: 0, reviews: 0 },
   daily: { pages: {} },
@@ -22,7 +22,7 @@ export const defaults = () => ({
   interview: { progress: {}, extra: [], refreshAt: 0, xpDay: null, xpCount: 0, lang: 'ar' },
   scratch: { drawings: {}, reviews: [] },
   hunts: { list: [] },
-  ai: { models: { pro: 'gemini-3.6-flash', lite: 'gemini-3.5-flash-lite' }, auto: true, available: [], usage: {}, cool: {} },
+  ai: { models: { pro: 'gemini-3.6-flash', lite: 'gemini-3.5-flash-lite' }, auto: true, available: [], availableAt: 0, usage: {}, cool: {}, creditsUntil: {}, hasKey2: false, active: null, lastFail: null },
 });
 
 let state = defaults();

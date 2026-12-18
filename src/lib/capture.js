@@ -1,4 +1,5 @@
 // لقطة شاشة لـ View (بطاقات المشاركة ومسودّة الرسم) + مشاركة الصورة.
+import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 import { PixelRatio, Platform } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
@@ -35,5 +36,29 @@ export async function shareImage(uri, name = 'hamesh.png', title = 'هامش') {
   } catch (e) {
     console.warn('share failed', e?.message);
     return false;
+  }
+}
+
+const ALBUM = 'Hamesh';
+
+/** بيحفظ الصورة في معرض الموبايل (ألبوم Hamesh). web: تنزيل الملف. بيرجّع { ok, reason? } */
+export async function saveToGallery(uri, name = 'hamesh.png') {
+  if (!uri) return { ok: false, reason: 'nouri' };
+  if (Platform.OS === 'web') return { ok: await shareImage(uri, name), web: true };
+  try {
+    const perm = await MediaLibrary.requestPermissionsAsync(true, ['photo']);
+    if (!perm.granted) return { ok: false, reason: 'denied' };
+    const asset = await MediaLibrary.Asset.create(uri);
+    try {
+      const album = await MediaLibrary.Album.get(ALBUM);
+      if (album) await album.add(asset);
+      else await MediaLibrary.Album.create(ALBUM, [asset]);
+    } catch (e) {
+      console.warn('album failed', e?.message); // الصورة اتحفظت في المعرض حتى لو الألبوم فشل
+    }
+    return { ok: true };
+  } catch (e) {
+    console.warn('save failed', e?.message);
+    return { ok: false, reason: 'error' };
   }
 }

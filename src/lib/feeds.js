@@ -135,7 +135,7 @@ export async function digestPending(batches = 1) {
     const stack = getState().profile.stack;
     const pending = getState().feeds.items
       .filter((i) => !i.summary && !i.processed)
-      .sort((a, c) => (c.tags.some((t) => stack.includes(t)) ? 1 : 0) - (a.tags.some((t) => stack.includes(t)) ? 1 : 0) || c.ts - a.ts)
+      .sort((a, c) => Math.min(stackHits(c, stack), 2) - Math.min(stackHits(a, stack), 2) || c.ts - a.ts)
       .slice(0, 20);
     if (!pending.length) break;
     const r = await aiJson({ tier: 'lite', prompt: P.feedDigest(pending), schema: SCHEMAS.feedDigest, system: P.system(), temperature: 0.3, required: ['items'] });
@@ -155,12 +155,69 @@ export async function digestPending(batches = 1) {
   return total;
 }
 
+// كلمات كل تقنية في العنوان/المقتطف — عشان الخبر يتحسب "في مجالك" حتى لو لسه متلخصش.
+const STACK_RX = {
+  php: /\bphp\b|\bcomposer\b|\bwordpress\b|\bsymfony\b/i,
+  laravel: /\blaravel\b|\beloquent\b|\blivewire\b|\binertia\b/i,
+  javascript: /\bjavascript\b|\bjs\b|\becmascript\b|\btc39\b|\bbun\b|\bdeno\b|\bnpm\b/i,
+  typescript: /\btypescript\b|\bts\b(?=[ -]|$)/i,
+  node: /\bnode(?:\.?js)?\b|\bnpm\b|\bexpress\b/i,
+  react: /\breact\b|\bjsx\b|\bremix\b|\bhooks\b/i,
+  nextjs: /\bnext\.?js\b|\bvercel\b/i,
+  vue: /\bvue(?:\.?js)?\b|\bnuxt\b|\bpinia\b/i,
+  angular: /\bangular\b|\brxjs\b/i,
+  tailwind: /\btailwind(?:css)?\b/i,
+  python: /\bpython\b|\bpip\b|\bpypi\b|\bnumpy\b|\bpandas\b|\bcpython\b/i,
+  django: /\bdjango\b/i,
+  fastapi: /\bfastapi\b|\bpydantic\b|\bstarlette\b/i,
+  go: /\bgolang\b|\bgo (?:1\.\d+|language|modules?|team)\b|\bgoroutines?\b/i,
+  rust: /\brust(?:lang)?\b|\bcargo\b|\bcrates?\.io\b/i,
+  java: /\bjava\b|\bjvm\b|\bopenjdk\b|\bjdk\b/i,
+  spring: /\bspring(?: boot| framework)?\b/i,
+  dotnet: /\.net\b|\bdotnet\b|\basp\.net\b|\bc#|\bblazor\b/i,
+  kotlin: /\bkotlin\b|\bjetpack compose\b/i,
+  swift: /\bswift(?:ui)?\b|\bxcode\b/i,
+  flutter: /\bflutter\b|\bdart\b/i,
+  docker: /\bdocker\b|\bcontainers?\b|\bpodman\b/i,
+  kubernetes: /\bkubernetes\b|\bk8s\b|\bhelm\b|\bkubectl\b/i,
+  postgres: /\bpostgres(?:ql)?\b|\bpgvector\b/i,
+  mysql: /\bmysql\b|\bmariadb\b/i,
+  redis: /\bredis\b|\bvalkey\b/i,
+  ai: /\bai\b|\bllms?\b|\bgpt\b|\bclaude\b|\bgemini\b|\bopenai\b|\banthropic\b|machine learning|\bagents?\b|\bmodels?\b/i,
+};
+
+/** كام تقنية من مجال المستخدم الخبر ده بيخصها (tags + كلمات في العنوان) */
+export function stackHits(item, stack) {
+  const tags = (item.tags || []).map((t) => String(t).toLowerCase());
+  const text = `${item.title || ''} ${String(item.excerpt || '').slice(0, 300)} ${item.summary || ''}`;
+  let n = 0;
+  for (const s of stack || []) {
+    if (tags.includes(s) || (STACK_RX[s] && STACK_RX[s].test(text))) n += 1;
+  }
+  return n;
+}
+
 export function rankItems(items, stack) {
   return items
     .map((i) => {
-      const match = i.tags.filter((t) => stack.includes(t)).length;
+      const hits = stackHits(i, stack);
       const age = (Date.now() - i.ts) / 3600000;
-      return { ...i, mine: match > 0, rank: i.importance * 3 + match * 4 - age / 12 + (i.summary ? 1 : 0) };
+      return { ...i, mine: hits > 0, hits, rank: i.importance * 3 + Math.min(hits, 3) * 4 - age / 12 + (i.summary ? 1 : 0) };
     })
     .sort((a, b) => b.rank - a.rank);
+}
+
+export const NEWS_LIMIT = 7;
+
+/**
+ * أهم ٧ أخبار بس، وكلها في مجال المستخدم (الستاك اللي حدده).
+ * لو المطابقة أقل من ٧ بنكمّل من أهم الأخبار العامة (متعلّمة إنها مش من مجاله).
+ */
+export function topNews(items, stack, n = NEWS_LIMIT) {
+  const ranked = rankItems(items, stack);
+  const mine = ranked.filter((i) => i.mine).slice(0, n);
+  if (mine.length >= n || !stack?.length) return mine.length ? mine : ranked.slice(0, n);
+  const rest = ranked.filter((i) => !i.mine && i.importance >= 3).slice(0, n - mine.length);
+  const out = [...mine, ...rest];
+  return out.length >= 3 ? out : [...out, ...ranked.filter((i) => !out.includes(i)).slice(0, 3 - out.length)];
 }

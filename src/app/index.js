@@ -20,6 +20,7 @@ import { Markdown } from '../ui/markdown';
 import { Page } from '../ui/paper';
 import { Score } from '../ui/score';
 import { ThreadCard } from '../ui/thread';
+import { AiErrorBox, kindFromCode } from '../ui/aierror';
 import { Btn, Highlight, InkTitle, MNote, Wave } from '../ui/sketch';
 import { Field, T } from '../ui/text';
 
@@ -39,32 +40,18 @@ export function openNews(item) {
 
 export { Score };
 
-function OfflineBanner({ page, hasKey, busy, onRetry }) {
-  const code = page.errorCode ?? (page.error === 'no_key' ? -1 : 0);
-  let msg;
-  let action = null;
-  if (!hasKey || code === -1) {
-    msg = 'هامش لسه نايم 😴 — حط مفتاح Gemini (مجاني) عشان يكتبلك صفحة مخصوصة ليك كل يوم. لحد ما تعمل كده، دي صفحة من الكشكول الاحتياطي.';
-    action = <Btn title="حط مفتاحي دلوقتي" icon="sparkle" small variant="primary" onPress={() => router.push('/me')} />;
-  } else if (code === 429) {
-    msg = 'المفتاح متوصّل ✓ بس جوجل بتقول إنك وصلت لحد الاستخدام (quota) دلوقتي. دي صفحة من الكشكول الاحتياطي لحد ما يتجدد.';
-    action = <Btn title="جرّب دلوقتي" icon="refresh" small variant="ghost" busy={busy} onPress={onRetry} />;
-  } else if (code >= 500 || code === 503) {
-    msg = 'جوجل مضغوطة دلوقتي — دي صفحة من الكشكول الاحتياطي، وهامش هيجرّب تاني تلقائياً.';
-    action = <Btn title="جرّب دلوقتي" icon="refresh" small variant="ghost" busy={busy} onPress={onRetry} />;
-  } else if (code === 400 || code === 403 || code === 404) {
-    msg = page.error || 'في مشكلة في المفتاح أو الموديل — راجعهم من صفحة «أنا».';
-    action = <Btn title="افتح «أنا»" icon="sparkle" small variant="primary" onPress={() => router.push('/me')} />;
-  } else {
-    msg = 'حصلت مشكلة مؤقتة مع الـ AI — دي صفحة من الكشكول الاحتياطي، وهامش هيجرّب تاني تلقائياً.';
-    action = <Btn title="جرّب تاني" icon="refresh" small variant="ghost" busy={busy} onPress={onRetry} />;
-  }
+function OfflineBanner({ page, busy, onRetry }) {
+  const kind = page.errorKind || kindFromCode(page.errorCode ?? 0, page.error);
+  const note = kind === 'nokey' ? 'هامش لسه نايم 😴 — حط مفتاح Gemini (مجاني) عشان يكتبلك صفحة مخصوصة ليك كل يوم. لحد ما تعمل كده، دي صفحة من الكشكول الاحتياطي.' : null;
   return (
-    <Dashed>
-      <T v="note" c="redPen" style={{ fontSize: 15.5, lineHeight: 29 }}>{msg}</T>
-      {page.error && page.error !== 'no_key' && code !== 429 && code < 500 ? <T v="small" c="redPen">{page.error}</T> : null}
-      <View style={{ alignItems: 'flex-end', paddingTop: 8 }}>{action}</View>
-    </Dashed>
+    <AiErrorBox
+      kind={kind}
+      message={note || page.error}
+      tried={page.tried || []}
+      prefix={kind === 'nokey' ? '' : 'دي صفحة من الكشكول الاحتياطي لحد ما يتحل.'}
+      busy={busy}
+      onRetry={kind === 'nokey' ? null : onRetry}
+    />
   );
 }
 
@@ -108,6 +95,7 @@ function Challenge({ page }) {
       <View style={{ paddingTop: 14, flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
         <Btn title={page.answer ? 'صحّح تاني' : 'حليتها — صحّحلي'} icon="pen-red" variant="primary" onPress={grade} busy={busy} />
         <Btn title="شخبط فكرتك" icon="ruler" small variant="ghost" onPress={() => openScratch()} />
+        <Btn title="صوّر لهامش" icon="camera" small variant="ghost" onPress={() => router.push({ pathname: '/ask', params: { snap: '1' } })} />
       </View>
       {busy ? <Writing label="هامش بيصحّح بالقلم الأحمر" /> : null}
       {fb && !busy ? (
@@ -183,7 +171,7 @@ export default function Today() {
             <MNote top={16}>{`يوم\n${arNum(dayNo)}`}</MNote>
             <T v="h1">صفحة النهارده</T>
             <T v="note" c="inkBlue">{p.greeting}</T>
-            {p.offline ? <OfflineBanner page={page} hasKey={hasKey} busy={busy} onRetry={() => build(true)} /> : null}
+            {p.offline ? <OfflineBanner page={page} busy={busy} onRetry={() => build(true)} /> : null}
           </View>
 
           <View style={{ marginTop: 26 }}>
@@ -223,7 +211,7 @@ export default function Today() {
 
           {picks.length ? (
             <View style={{ marginTop: 28 }}>
-              <InkTitle color="inkBlue">📰 الهامش الإخباري</InkTitle>
+              <InkTitle color="inkBlue">{`📰 أهم ${arNum(picks.length)} ${picks.length > 2 ? 'أخبار' : 'خبر'} في مجالك`}</InkTitle>
               <View style={{ paddingTop: 6 }}>
                 {picks.map(({ pick, n }, i) => (
                   <Sticky key={n.nid} tape color={['sticky', 'stickyPink', 'stickyBlue'][i % 3]} tilt={tiltFor(n.url)} delay={i * 90} onPress={() => openNews(n)} label={n.title}>
@@ -289,7 +277,7 @@ export default function Today() {
 
           <View style={{ alignItems: 'center', gap: 12, paddingTop: 8 }}>
             <Btn title="اكتب في يومياتك" icon="journal" variant="ghost" onPress={() => router.push('/journal')} />
-            <T v="tiny" center c="pencil">{page.model === 'offline' ? 'من الكشكول الاحتياطي' : `كتبها: ${page.model}`} · {timeAgo(page.at)} · {arDate(day, false)}</T>
+            <T v="tiny" center c="pencil">{page.model === 'offline' ? 'من الكشكول الاحتياطي' : `كتبها: ${page.model}${page.switched ? ' (موديل بديل)' : ''}`} · {timeAgo(page.at)} · {arDate(day, false)}</T>
             {hasKey && !p.offline ? (
               <Pressable accessibilityRole="button" onPress={() => build(true)} disabled={busy}>
                 <T v="tiny" center c="pencil" style={{ textDecorationLine: 'underline' }}>{busy ? 'بيكتب…' : 'اكتب الصفحة من جديد'}</T>

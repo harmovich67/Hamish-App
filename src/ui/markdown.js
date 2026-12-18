@@ -60,18 +60,18 @@ export function Markdown({ children, mark, v = 'body', c, ltr }) {
           return (
             <View key={i} style={{ flexDirection: ltr ? 'row' : 'row-reverse', gap: 8 }}>
               <T v={v} c="redPen" ltr={ltr} style={{ fontFamily: F.handBold }}>{b.n ? `${b.n}.` : '•'}</T>
-              <T v={v} c={c} ltr={ltr} style={{ flex: 1 }}><Inline text={b.text} mark={mark} /></T>
+              <T v={v} c={c} ltr={ltr} selectable style={{ flex: 1 }}><Inline text={b.text} mark={mark} /></T>
             </View>
           );
         }
         if (b.type === 'quote') {
           return (
             <View key={i} style={ltr ? { borderLeftWidth: 3, borderColor: '#B9CFE8', paddingLeft: 10 } : { borderRightWidth: 3, borderColor: '#B9CFE8', paddingRight: 10 }}>
-              <T v="note" c="inkSoft" ltr={ltr}><Inline text={b.text} mark={mark} /></T>
+              <T v="note" c="inkSoft" ltr={ltr} selectable><Inline text={b.text} mark={mark} /></T>
             </View>
           );
         }
-        return <T key={i} v={v} c={c} ltr={ltr} style={{ marginBottom: 8 }}><Inline text={b.text} mark={mark} /></T>;
+        return <T key={i} v={v} c={c} ltr={ltr} selectable style={{ marginBottom: 8 }}><Inline text={b.text} mark={mark} /></T>;
       })}
     </View>
   );

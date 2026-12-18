@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { arDate, arNum, dayOfYear, isoWeek, timeAgo } from '../lib/ar';
 import { makeWeekly } from '../lib/actions';
-import { CATS } from '../lib/content';
+import { CATS, STACK_CHOICES } from '../lib/content';
 import { toast } from '../lib/events';
-import { digestPending, rankItems, refreshFeeds } from '../lib/feeds';
+import { NEWS_LIMIT, digestPending, refreshFeeds, topNews } from '../lib/feeds';
 import { haptic, sfx } from '../lib/fx';
 import { checkStickers } from '../lib/progress';
 import { addCard } from '../lib/srs';
@@ -114,7 +114,6 @@ export default function Gazette() {
   const stack = useStore((s) => s.profile.stack);
   const hasKey = useStore((s) => s.ai.hasKey);
   const [cat, setCat] = useState('all');
-  const [limit, setLimit] = useState(25);
   const [busy, setBusy] = useState(null);
   const [weeklyBusy, setWeeklyBusy] = useState(false);
   const alive = useRef(true);
@@ -147,8 +146,9 @@ export default function Gazette() {
   const week = Date.now() - 7 * 86400000;
   const all = clips
     ? Object.values(feeds.saved).sort((a, b) => b.savedAt - a.savedAt)
-    : rankItems(feeds.items.filter((i) => i.ts > week && (cat === 'all' || i.category === cat)), stack);
-  const shown = all.slice(0, limit);
+    : topNews(feeds.items.filter((i) => i.ts > week && (cat === 'all' || i.category === cat)), stack, NEWS_LIMIT);
+  const shown = clips ? all : all.slice(0, NEWS_LIMIT);
+  const myStack = stack.map((k) => STACK_CHOICES[k]).filter(Boolean).slice(0, 4).join(' · ');
   const tabs = [...Object.entries(CATS).map(([key, [label, tone]]) => ({ key, label, tone: TONES[tone] })), { key: 'clips', label: '✂ قصاصاتي', tone: 'sticky' }];
 
   return (
@@ -169,7 +169,7 @@ export default function Gazette() {
       <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 10, marginTop: 14 }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1, transform: [{ scaleX: -1 }] }} contentContainerStyle={{ gap: 6, paddingVertical: 4 }}>
           {tabs.map((x) => (
-            <Pressable key={x.key} accessibilityRole="tab" accessibilityState={{ selected: cat === x.key }} onPress={() => { haptic('tap'); setCat(x.key); setLimit(25); }} style={{ minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, transform: [{ scaleX: -1 }] }}>
+            <Pressable key={x.key} accessibilityRole="tab" accessibilityState={{ selected: cat === x.key }} onPress={() => { haptic('tap'); setCat(x.key); }} style={{ minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, transform: [{ scaleX: -1 }] }}>
               {cat === x.key ? <View style={{ position: 'absolute', left: 2, right: 2, top: 14, bottom: 8, backgroundColor: t[x.tone], borderRadius: 3, transform: [{ rotate: '-1.5deg' }] }} /> : null}
               <T v="note" center style={{ fontSize: 15.5, fontFamily: cat === x.key ? F.handBold : F.hand }}>{x.label}</T>
             </Pressable>
@@ -178,6 +178,7 @@ export default function Gazette() {
         <Btn icon="refresh" iconOnly label="هات الجديد" small busy={!!busy} onPress={refresh} />
       </View>
       {busy ? <Writing label={busy} /> : null}
+      {!clips ? <T v="small" c="inkBlue" style={{ paddingTop: 2 }}>أهم {arNum(NEWS_LIMIT)} أخبار بس{myStack ? ` في مجالك: ${myStack}` : ''}</T> : null}
       <Pressable accessibilityRole="link" onPress={() => router.push('/share')} style={{ minHeight: 40, justifyContent: 'center' }}>
         <T v="small" c="inkBlue" style={{ textDecorationLine: 'underline' }}>✂ قصّ رابط خارجي بإيدك</T>
       </Pressable>
@@ -202,9 +203,6 @@ export default function Gazette() {
       ) : null}
       {!shown.length && !busy && !clips ? <View style={{ alignItems: 'center' }}><Btn title="اطبعها دلوقتي" icon="refresh" variant="primary" onPress={refresh} /></View> : null}
       {shown.map((item) => <Item key={item.url} item={clips ? { ...item, mine: false } : item} saved={!!feeds.saved[item.url]} />)}
-      {all.length > shown.length ? (
-        <View style={{ alignItems: 'center', paddingTop: 18 }}><Btn title={`اقلب الصفحة (${arNum(all.length - shown.length)} كمان)`} small variant="ghost" onPress={() => setLimit((l) => l + 25)} /></View>
-      ) : null}
       {!hasKey && shown.length && !clips ? <T v="small" center c="pencil" style={{ paddingTop: 12 }}>حط مفتاح Gemini وهامش يلخّص لك كل خبر بالعربي.</T> : null}
     </Page>
   );

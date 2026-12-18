@@ -648,4 +648,20 @@ SCHEMAS.bugHunt = sObj({
   }), 4),
 });
 
+SCHEMAS.snapAsk = sObj({
+  kind: sStr('نوع اللي في الصورة بكلمتين: نص مكتوب / كود / شاشة خطأ / رسم / سؤال / ورقة بخط إيد / غير ذلك'),
+  extracted_text: sStr('كل النص أو الكود المقروء من الصورة بالحرف (≤ 3000 حرف) — فاضي لو مفيش نص'),
+  answer_md: sStr('الرد بالعربي المصري بـ markdown (كود جوه ``` )'),
+  references: sArr(sObj({
+    title: sStr('اسم الصفحة المرجعية'),
+    url: sStr('رابط رسمي حقيقي (docs / MDN / php.net / github ...)'),
+    why: sStr('ليه هتفيده ≤ 10 كلمات'),
+  }, ['title', 'url']), 4),
+  youtube: sArr(sObj({
+    title: sStr('وصف الفيديو اللي يستاهل يدوّر عليه ≤ 10 كلمات'),
+    query: sStr('عبارة بحث يوتيوب دقيقة (عربي أو إنجليزي)'),
+  }), 3),
+  video_topic: sStr('موضوع الشرح بالفيديو في عبارة قصيرة'),
+}, ['answer_md']);
+
 SCHEMAS.cardDraft = sCard;

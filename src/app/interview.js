@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { arNum, timeAgo } from '../lib/ar';
+import { shareCard } from '../lib/cardshare';
 import { toast, stamp, openScratch } from '../lib/events';
 import { haptic, sfx } from '../lib/fx';
 import {
@@ -221,6 +222,7 @@ function Question({ q, n, lang, open, onToggle, inSession, onGraded, onLayoutY }
                 onPress={() => { const on = toggleBookmark(q.id); toast(on ? 'اتحفظت في المفضلة ★' : 'اتشالت من المحفوظات'); }}
               />
               <Btn title="🗂 كارت مراجعة" small variant="ghost" disabled={cardMade} onPress={() => { addQuestionCard(q.id); setCardMade(true); toast('اتضاف كارت للمراجعة 🗂'); }} />
+              <Btn title="✂ شاركه كصورة" small variant="ghost" onPress={() => shareCard({ front: q.q_ar, back: q.a_ar, origin: 'interview', id: q.id })} />
               <Btn title="📐 مسودّة رسم" small variant="ghost" onPress={() => openScratch({ key: `iq:${q.id}`, title: `سؤال إنترفيو: ${q.q_ar}`, body: q.q_en || '' })} />
               <Btn title="💬 اسأل هامش" small variant="ghost" onPress={() => router.push({ pathname: '/ask', params: { mode: 'explain', q: `عندي سؤال إنترفيو: «${q.q_en}». اشرحلي الإجابة بمثال.` } })} />
             </View>

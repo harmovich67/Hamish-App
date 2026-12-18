@@ -108,13 +108,12 @@ export function listQuestions({ topic = '', level = 0, view = 'all', q = '', pag
   return { items: rows.slice((cur - 1) * PER_PAGE, cur * PER_PAGE), total, page: cur, pages };
 }
 
-export function dailyPick() {
+export function dailyPick(day = dayKey()) {
   const { profile, interview } = getState();
   const rows = allQuestions().filter((q) => interview.progress[q.id]?.status !== 'mastered');
   if (!rows.length) return null;
   const lv = Number(profile.level) || 2;
   const want = lv <= 2 ? [1, 2] : lv === 3 ? [2] : [3];
-  const day = dayKey();
   const score = (q) => relevance(q) * 100 + (want.includes(q.level) ? 150 : 0) + Math.round(seeded(`${day}|${q.id}`, 0, 99));
   return [...rows].sort((a, b) => score(b) - score(a))[0];
 }

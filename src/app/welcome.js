@@ -7,12 +7,13 @@ import { stamp, toast } from '../lib/events';
 import { haptic, sfx } from '../lib/fx';
 import { checkKey } from '../lib/gemini';
 import { setKey } from '../lib/key';
+import { syncNotifications } from '../lib/notify';
 import { update } from '../store/store';
 import { useTheme } from '../theme/theme';
 import { ICard, Sticky } from '../ui/cards';
 import { Ruler, SignaturePad } from '../ui/extras';
 import { Page } from '../ui/paper';
-import { Btn, Chips, InkTitle } from '../ui/sketch';
+import { Btn, Chips, InkTitle, Sticker } from '../ui/sketch';
 import { Field, T } from '../ui/text';
 
 const Step = ({ title, hint, children }) => (
@@ -25,7 +26,7 @@ const Step = ({ title, hint, children }) => (
 
 export default function Welcome() {
   const t = useTheme();
-  const [form, setForm] = useState({ name: '', field: 'backend', level: 2, stack: ['php', 'javascript'], goal: '', dailyMinutes: 30, studyTime: 'evening', signature: [] });
+  const [form, setForm] = useState({ name: '', field: 'backend', level: 2, stack: ['php', 'javascript'], goal: '', dailyMinutes: 30, studyTime: 'evening', signature: [], reminders: true });
   const [key, setKeyText] = useState('');
   const [drawing, setDrawing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -41,7 +42,7 @@ export default function Welcome() {
         try {
           await checkKey();
         } catch (e) {
-          if (e.code === 400 || e.code === 403) {
+          if (e.kind === 'badkey') {
             await setKey('');
             toast(e.message, 'error');
             return;
@@ -53,6 +54,7 @@ export default function Welcome() {
       sfx('stamp');
       router.replace('/');
       setTimeout(() => stamp('كشكولك جاهز!', { green: true }), 350);
+      if (form.reminders) syncNotifications({ ask: true }).then((r) => { if (!r.granted) update('profile', { reminders: false }); }).catch(() => update('profile', { reminders: false }));
     } finally {
       setBusy(false);
     }
@@ -97,6 +99,9 @@ export default function Welcome() {
         <View style={{ paddingTop: 20 }}>
           <InkTitle>بذاكر:</InkTitle>
           <Chips options={[{ value: 'morning', label: 'الصبح', emoji: '☀️' }, { value: 'evening', label: 'بالليل', emoji: '🌙' }]} value={form.studyTime} onChange={(studyTime) => set({ studyTime })} />
+        </View>
+        <View style={{ paddingTop: 16, flexDirection: 'row-reverse' }}>
+          <Sticker emoji="⏰" label="فكّرني كل يوم" tone="hlGreen" selected={form.reminders} onPress={() => set({ reminders: !form.reminders })} />
         </View>
       </Step>
 

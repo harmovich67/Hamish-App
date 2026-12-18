@@ -1,34 +1,45 @@
-// مفتاح Gemini بيتخزن مشفّر على الموبايل (SecureStore)، وعلى الويب في التخزين العادي.
+// مفاتيح Gemini بتتخزن مشفّرة على الموبايل (SecureStore)، وعلى الويب في التخزين العادي.
+// slot 0 = المفتاح الأساسي، slot 1 = المفتاح الاحتياطي (من مشروع/حساب تاني — بيشتغل لو رصيد الأساسي خلص).
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { update } from '../store/store';
 
-const K = 'hamesh_gemini_key';
+const KEYS = ['hamesh_gemini_key', 'hamesh_gemini_key_2'];
 const web = Platform.OS === 'web';
-let cache = null;
+const cache = [null, null];
 
-export async function getKey() {
-  if (cache !== null) return cache;
+export async function getKey(slot = 0) {
+  if (cache[slot] !== null) return cache[slot];
   try {
-    cache = (web ? await AsyncStorage.getItem(K) : await SecureStore.getItemAsync(K)) || '';
+    cache[slot] = (web ? await AsyncStorage.getItem(KEYS[slot]) : await SecureStore.getItemAsync(KEYS[slot])) || '';
   } catch {
-    cache = '';
+    cache[slot] = '';
   }
-  return cache;
+  return cache[slot];
 }
 
-export async function setKey(value) {
-  cache = (value || '').trim();
-  if (cache) {
-    if (web) await AsyncStorage.setItem(K, cache);
-    else await SecureStore.setItemAsync(K, cache);
-  } else if (web) await AsyncStorage.removeItem(K);
-  else await SecureStore.deleteItemAsync(K);
-  update('ai', { hasKey: !!cache, cool: {} });
+/** المفاتيح الموجودة بالترتيب (من غير تكرار): [{ slot, key }] */
+export async function getKeys() {
+  const out = [];
+  for (const slot of [0, 1]) {
+    const key = await getKey(slot);
+    if (key && !out.some((k) => k.key === key)) out.push({ slot, key });
+  }
+  return out;
+}
+
+export async function setKey(value, slot = 0) {
+  cache[slot] = (value || '').trim();
+  if (cache[slot]) {
+    if (web) await AsyncStorage.setItem(KEYS[slot], cache[slot]);
+    else await SecureStore.setItemAsync(KEYS[slot], cache[slot]);
+  } else if (web) await AsyncStorage.removeItem(KEYS[slot]);
+  else await SecureStore.deleteItemAsync(KEYS[slot]);
+  update('ai', slot ? { hasKey2: !!cache[slot], cool: {}, creditsUntil: {} } : { hasKey: !!cache[slot], cool: {}, creditsUntil: {} });
 }
 
 export async function syncKeyFlag() {
-  const k = await getKey();
-  update('ai', { hasKey: !!k });
+  const [a, b] = await Promise.all([getKey(0), getKey(1)]);
+  update('ai', { hasKey: !!a, hasKey2: !!b });
 }

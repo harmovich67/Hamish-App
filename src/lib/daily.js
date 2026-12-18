@@ -2,22 +2,19 @@
 import { getState, update } from '../store/store';
 import { dayKey, dayOfYear } from './ar';
 import { CHALLENGES, CONCEPTS, QUOTES } from './content';
-import { aiJson } from './gemini';
+import { aiJson, clearCool } from './gemini';
 import { getKey } from './key';
 import { continueLesson } from './notebooks';
 import { activity, checkStickers } from './progress';
 import * as P from './prompts';
 import { SCHEMAS } from './schemas';
 import { addCard, weakCards } from './srs';
-import { refreshFeeds } from './feeds';
+import { NEWS_LIMIT, refreshFeeds, topNews } from './feeds';
 
-export function relevantNews(limit = 14) {
+export function relevantNews(limit = NEWS_LIMIT + 5) {
   const { feeds, profile } = getState();
-  return feeds.items
-    .filter((i) => i.ts > Date.now() - 48 * 3600000)
-    .map((i) => ({ ...i, score: i.importance * 2 + i.tags.filter((t) => profile.stack.includes(t)).length * 4 + (i.summary ? 1 : 0) }))
-    .sort((a, b) => b.score - a.score || b.ts - a.ts)
-    .slice(0, limit);
+  const fresh = feeds.items.filter((i) => i.ts > Date.now() - 72 * 3600000);
+  return topNews(fresh.length >= 3 ? fresh : feeds.items, profile.stack, limit);
 }
 
 export function fallbackPage(news) {
@@ -32,7 +29,7 @@ export function fallbackPage(news) {
     greeting: greetings[seed % 3],
     concept: CONCEPTS[seed % CONCEPTS.length],
     challenge: CHALLENGES[seed % CHALLENGES.length],
-    news_picks: news.slice(0, 3).map((n) => ({ feed_item_id: n.nid, why_for_you: n.why || 'خبر جديد في مجالك' })),
+    news_picks: news.slice(0, NEWS_LIMIT).map((n) => ({ feed_item_id: n.nid, why_for_you: n.why || 'خبر جديد في مجالك' })),
     fresh: [],
     quote: QUOTES[seed % QUOTES.length],
     review_nudge: 'كروتك مستنياك — ٥ دقايق مراجعة بتثبّت اللي اتعلمته.',
@@ -59,7 +56,10 @@ export function buildDaily({ force = false } = {}) {
     let model = 'offline';
     let error = null;
     let errorCode = 0;
+    let errorKind = null;
+    let tried = [];
     if (key) {
+      if (force) clearCool();
       try {
         const { pages } = getState().daily;
         const recentConcepts = Object.keys(pages).sort().reverse().slice(0, 10).map((d) => pages[d].payload?.concept?.title).filter(Boolean);
@@ -77,18 +77,21 @@ export function buildDaily({ force = false } = {}) {
       } catch (e) {
         error = e.message;
         errorCode = Number(e.code) || 0;
+        errorKind = e.kind || null;
+        tried = (e.tried || []).slice(0, 6);
       }
-    } else { error = 'no_key'; errorCode = -1; }
+    } else { error = 'no_key'; errorCode = -1; errorKind = 'nokey'; }
     if (!payload) {
       if (existing && !existing.payload.offline) return existing;
       payload = fallbackPage(news);
     }
     const ids = new Set(news.map((n) => n.nid));
-    payload.news_picks = (payload.news_picks || []).filter((p) => ids.has(Number(p.feed_item_id)));
+    payload.news_picks = (payload.news_picks || []).filter((p) => ids.has(Number(p.feed_item_id))).slice(0, NEWS_LIMIT);
     if (!payload.news_picks.length) payload.news_picks = fallbackPage(news).news_picks;
 
     const sameChallenge = existing?.payload.challenge?.title === payload.challenge?.title;
-    const page = { date: today, at: Date.now(), model, error, errorCode, payload, answer: sameChallenge ? existing.answer : '', feedback: sameChallenge ? existing.feedback : null };
+    const switched = model !== 'offline' && model !== getState().ai.models.pro;
+    const page = { date: today, at: Date.now(), model, switched, error, errorCode, errorKind, tried, payload, answer: sameChallenge ? existing.answer : '', feedback: sameChallenge ? existing.feedback : null };
     update('daily', (d) => {
       const pages = { ...d.pages, [today]: page };
       for (const k of Object.keys(pages).sort().slice(0, -40)) delete pages[k];

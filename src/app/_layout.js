@@ -17,8 +17,8 @@ import { useEffect, useState } from 'react';
 import { AppState, BackHandler, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { syncKeyFlag } from '../lib/key';
-import { scheduleReminders } from '../lib/notify';
-import { flush, hydrate, useStore } from '../store/store';
+import { syncNotifications, urlFromResponse } from '../lib/notify';
+import { flush, getState, hydrate, useStore } from '../store/store';
 import { useTheme } from '../theme/theme';
 import { Fab, TabBar } from '../ui/nav';
 import { Overlays } from '../ui/overlays';
@@ -27,6 +27,18 @@ import { ShareCardHost } from '../ui/sharecard';
 import { Splash } from '../ui/splash';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+/** الضغط على إشعار يفتح الشاشة اللي الإشعار بيشاور عليها (حتى لو التطبيق كان مقفول) */
+function NotificationRouter() {
+  const response = Notifications.useLastNotificationResponse();
+  useEffect(() => {
+    if (!response) return;
+    const url = urlFromResponse(response);
+    Notifications.clearLastNotificationResponseAsync().catch(() => {});
+    if (url) setTimeout(() => router.navigate(url), 60);
+  }, [response]);
+  return null;
+}
 
 function Shell() {
   const t = useTheme();
@@ -46,15 +58,6 @@ function Shell() {
     return () => sub.remove();
   }, [path]);
 
-  // الضغط على التذكير يفتح صفحة النهارده
-  useEffect(() => {
-    if (Platform.OS === 'web') return undefined;
-    const sub = Notifications.addNotificationResponseReceivedListener(() => {
-      if (router.canDismiss()) router.dismissAll();
-    });
-    return () => sub.remove();
-  }, []);
-
   return (
     <View style={{ flex: 1, backgroundColor: t.paper }}>
       <StatusBar style={t.dark ? 'light' : 'dark'} />
@@ -69,6 +72,7 @@ function Shell() {
       </Stack>
       {showNav ? <Fab /> : null}
       {showNav ? <TabBar /> : null}
+      {Platform.OS !== 'web' ? <NotificationRouter /> : null}
       <ScratchHost />
       <Overlays />
       <ShareCardHost />
@@ -89,7 +93,11 @@ export default function Root() {
       await syncKeyFlag();
       setReady(true);
     });
-    const sub = AppState.addEventListener('change', (s) => { if (s !== 'active') flush(); });
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') flush();
+      // بنعيد حساب الإشعارات كل ما التطبيق يفتح/يتقفل عشان عدّاد الكروت والستريك يبقوا حقيقيين
+      if (getState().profile.reminders) syncNotifications().catch(() => {});
+    });
     return () => sub.remove();
   }, []);
 
@@ -97,11 +105,8 @@ export default function Root() {
   useEffect(() => {
     if (!loaded) return;
     SplashScreen.hideAsync().catch(() => {});
-    // تجديد التذكيرات (بتتمسح لو الموبايل اتعمله تحديث)
-    import('../store/store').then(({ getState }) => {
-      const p = getState().profile;
-      if (p.reminders) scheduleReminders({ enabled: true, studyTime: p.studyTime, name: p.name }).catch(() => {});
-    });
+    // تجديد الإشعارات (بتتمسح لو الموبايل اتعمله تحديث)
+    if (getState().profile.reminders) syncNotifications().catch(() => {});
   }, [loaded]);
 
   if (!loaded) return null;

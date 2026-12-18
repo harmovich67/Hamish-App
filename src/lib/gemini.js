@@ -1,33 +1,40 @@
 // Client خفيف لـ Gemini REST + اختيار الموديل والبديل (نفس منطق src/AI في الموقع).
+// لو موديل خلصت كوتته / الرصيد خلص / السيرفر مضغوط → بيقلب تلقائياً على أول موديل متاح، وبعدين على المفتاح الاحتياطي.
 import { fetch } from 'expo/fetch';
 import { getState, update } from '../store/store';
+import { classify, coolSeconds, messageFor, moreImportant, reasonShort } from './aierr';
 import { dayKey } from './ar';
-import { getKey } from './key';
+import { toast } from './events';
+import { getKey, getKeys } from './key';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const DEFAULT_MODELS = { pro: 'gemini-3.6-flash', lite: 'gemini-3.5-flash-lite' };
+/** بدائل معروفة لو لسه مجبناش قايمة الموديلات من جوجل */
+const KNOWN_FALLBACKS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+const SKIP = /embedding|tts|image|imagen|veo|live|audio|robotics|computer-use|aqa|learnlm|gemma|nano|banana|vision|deep-research|exp-/i;
+const MAX_CHAIN = 5;
+const CREDITS_PAUSE = 10 * 60000;
 
 export class AiError extends Error {
-  constructor(message, code = 0) {
+  constructor(message, code = 0, kind) {
     super(message);
     this.code = code;
+    this.kind = kind || (code === -1 ? 'nokey' : code === 0 ? 'network' : code >= 500 ? 'busy' : 'other');
+    this.tried = [];
   }
 }
 
-const NO_KEY = 'حط مفتاح Gemini من صفحة «أنا» عشان هامش يشتغل.';
-
-function friendly(code, msg) {
-  if (code === 429) return 'هامش واخد استراحة قصيرة (وصلنا لحد الـ quota بتاع Gemini) — جرّب كمان كام دقيقة.';
-  if (code === 400 && /api key/i.test(msg)) return 'مفتاح Gemini مش صح — راجعه من صفحة «أنا».';
-  if (code === 403) return 'المفتاح اترفض (403) — اتأكد إنه شغال ومسموح له بـ Generative Language API.';
-  if (code === 404) return 'الموديل ده مش متاح لمفتاحك — غيّره من صفحة «أنا».';
-  if (code >= 500) return 'سيرفر Gemini مشغول دلوقتي، جرّب كمان شوية.';
-  return msg || 'حصلت مشكلة مع Gemini.';
+function fromHttp(status, msg, details) {
+  const kind = classify(status, msg, details);
+  const err = new AiError(messageFor(kind, { backup: !!getState().ai.hasKey2, raw: msg }), status, kind);
+  err.raw = msg;
+  err.details = details;
+  return err;
 }
 
-async function request(url, init, timeout = 100000, signal) {
-  const key = await getKey();
-  if (!key) throw new AiError(NO_KEY, -1);
+async function request(url, init, timeout = 100000, signal, slot = 0) {
+  const key = await getKey(slot);
+  if (!key) throw new AiError(messageFor('nokey'), -1, 'nokey');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   const onAbort = () => ctrl.abort();
@@ -41,18 +48,20 @@ async function request(url, init, timeout = 100000, signal) {
     });
   } catch (e) {
     clearTimeout(timer);
-    throw new AiError(ctrl.signal.aborted ? 'الرد اتأخر أوي — جرّب تاني.' : 'مفيش نت — هامش مستني الشبكة ترجع.', 0);
+    const timedOut = ctrl.signal.aborted && !signal?.aborted;
+    throw new AiError(messageFor(timedOut ? 'timeout' : 'network'), 0, timedOut ? 'timeout' : 'network');
   }
   if (!res.ok) {
     clearTimeout(timer);
     let msg = '';
+    let details = [];
     try {
       const d = await res.json();
-      msg = d?.error?.message || d?.[0]?.error?.message || '';
+      const e = d?.error || d?.[0]?.error;
+      msg = e?.message || '';
+      details = e?.details || [];
     } catch { /* not json */ }
-    const err = new AiError(friendly(res.status, msg), res.status);
-    err.raw = msg;
-    throw err;
+    throw fromHttp(res.status, msg, details);
   }
   return { res, done: () => clearTimeout(timer) };
 }
@@ -94,8 +103,8 @@ export function parseJson(text) {
   return null;
 }
 
-async function generate(model, contents, opts) {
-  const { res, done } = await request(`${BASE}/${encodeURIComponent(model)}:generateContent`, { method: 'POST', body: body(contents, opts) }, opts.timeout, opts.signal);
+async function generate(model, contents, opts, slot) {
+  const { res, done } = await request(`${BASE}/${encodeURIComponent(model)}:generateContent`, { method: 'POST', body: body(contents, opts) }, opts.timeout, opts.signal, slot);
   let data;
   try {
     data = await res.json();
@@ -105,7 +114,7 @@ async function generate(model, contents, opts) {
   const cand = data.candidates?.[0] || {};
   const text = partsText(cand.content?.parts);
   countUsage(data.usageMetadata);
-  if (!text && cand.finishReason !== 'STOP') throw new AiError('الرد رجع فاضي، جرّب تاني.', 0);
+  if (!text && cand.finishReason !== 'STOP') throw new AiError('الرد رجع فاضي، جرّب تاني.', 1, 'other');
   const sources = (cand.groundingMetadata?.groundingChunks || [])
     .map((c) => ({ title: c.web?.title || '', url: c.web?.uri || '' }))
     .filter((s) => /^https?:\/\//.test(s.url))
@@ -113,39 +122,128 @@ async function generate(model, contents, opts) {
   return { text, sources, model };
 }
 
-/** ترتيب الموديلات: المطلوب ← البديل ← الافتراضي (من غير تكرار ومن غير اللي واخد استراحة) */
-function modelsFor(tier) {
-  const { models, cool = {} } = getState().ai;
+/* ------------------------------------------------------------------ اختيار الموديل والبديل */
+const version = (name) => parseFloat(/gemini-(\d+(?:\.\d+)?)/.exec(name)?.[1] || '0');
+const byNewest = (a, b) => version(b) - version(a) || (a < b ? 1 : -1);
+const isLite = (n) => /flash-lite/.test(n);
+const isFlash = (n) => /flash/.test(n) && !isLite(n);
+
+const coolKey = (slot, model) => `${slot}|${model}`;
+const isCool = (slot, model) => (getState().ai.cool?.[coolKey(slot, model)] || 0) > Date.now();
+
+function coolDown(slot, model, kind, e) {
+  const secs = coolSeconds(kind, e.raw || '', e.details || []);
+  if (!secs) return;
+  update('ai', (s) => {
+    const cool = { ...s.cool };
+    const now = Date.now();
+    for (const k of Object.keys(cool)) if (cool[k] < now) delete cool[k];
+    cool[coolKey(slot, model)] = now + secs * 1000;
+    return { ...s, cool };
+  });
+}
+
+const keyPaused = (slot) => (getState().ai.creditsUntil?.[slot] || 0) > Date.now();
+const pauseKey = (slot) => update('ai', (s) => ({ ...s, creditsUntil: { ...s.creditsUntil, [slot]: Date.now() + CREDITS_PAUSE } }));
+
+/** يمسح فترات الاستراحة (بعد ما المستخدم يشحن الرصيد أو يضغط «جرّب تاني») */
+export function clearCool() {
+  update('ai', { cool: {}, creditsUntil: {} });
+}
+
+/** ترتيب المحاولات: المطلوب ← البديل ← أحدث flash / flash-lite المتاحين لمفتاحك ← الأقدم */
+function chainFor(tier, slot) {
+  const { models, available = [] } = getState().ai;
+  const known = available.filter((n) => /^gemini-/.test(n) && !SKIP.test(n));
+  const flash = known.filter(isFlash).sort(byNewest);
+  const lite = known.filter(isLite).sort(byNewest);
+  const rest = known.filter((n) => !isFlash(n) && !isLite(n)).sort(byNewest);
   const order = tier === 'pro'
-    ? [models.pro, models.lite, DEFAULT_MODELS.pro, DEFAULT_MODELS.lite]
-    : [models.lite, models.pro, DEFAULT_MODELS.lite, DEFAULT_MODELS.pro];
-  const list = [...new Set(order.filter(Boolean))].filter((m) => !(cool[m] > Date.now()));
-  if (!list.length) throw new AiError(friendly(429, ''), 429);
-  return list;
-}
-
-function coolDown(model, e) {
-  if (e.code !== 429) return;
-  const m = /retry in ([\d.]+)s/i.exec(e.raw || '');
-  const secs = m ? Math.ceil(Number(m[1])) + 2 : /quota/i.test(e.raw || '') ? 3600 : 300;
-  update('ai', (s) => ({ ...s, cool: { ...s.cool, [model]: Date.now() + secs * 1000 } }));
-}
-
-/** أخطاء مينفعش نبدّل فيها موديل */
-const fatal = (e) => e.code === -1 || e.code === 403 || (e.code === 400 && /api key/i.test(e.raw || ''));
-
-async function withFallback(tier, call, signal) {
-  let last;
-  for (const model of modelsFor(tier).slice(0, 3)) {
-    try {
-      return await call(model);
-    } catch (e) {
-      last = e;
-      if (signal?.aborted || fatal(e) || e.code === 0 && /نت|اتأخر/.test(e.message)) throw e;
-      coolDown(model, e);
-    }
+    ? [models.pro, models.lite, DEFAULT_MODELS.pro, DEFAULT_MODELS.lite, ...flash, ...lite, ...KNOWN_FALLBACKS, ...rest]
+    : [models.lite, models.pro, DEFAULT_MODELS.lite, DEFAULT_MODELS.pro, ...lite, ...flash, ...KNOWN_FALLBACKS, ...rest];
+  let list = [...new Set(order.filter(Boolean))];
+  // لو عارفين الموديلات اللي موجودة فعلاً، منجرّبش اللي مش موجود
+  if (known.length) {
+    const exists = list.filter((m) => known.includes(m));
+    if (exists.length) list = exists;
   }
-  throw last;
+  return list.filter((m) => !isCool(slot, m)).slice(0, MAX_CHAIN);
+}
+
+let lastEnsure = 0;
+/** أول مرة (أو كل يوم) بنجيب الموديلات المتاحة فعلاً لمفتاحك، عشان البديل يبقى موجود */
+async function ensureModels() {
+  const { available = [], availableAt = 0 } = getState().ai;
+  const stale = !available.length || Date.now() - availableAt > 24 * 3600000;
+  if (!stale || Date.now() - lastEnsure < 30 * 60000) return;
+  lastEnsure = Date.now();
+  try {
+    await Promise.race([checkKey(), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 7000))]);
+  } catch { /* مش مشكلة — هنكمل بالقايمة المعروفة */ }
+}
+
+const lastToast = new Map();
+function noteSwitch(model, slot, tried) {
+  const first = tried[0];
+  update('ai', { active: { model, slot, at: Date.now() } });
+  if (!first) return;
+  const text = slot > 0 && !tried.some((t) => t.slot > 0)
+    ? `المفتاح الأساسي ${reasonShort(first.kind)} — شغّال دلوقتي على المفتاح الاحتياطي ✓`
+    : `${first.model} ${reasonShort(first.kind)} — قلبت تلقائياً على ${model} ✓`;
+  if (Date.now() - (lastToast.get(text) || 0) < 20 * 60000) return;
+  lastToast.set(text, Date.now());
+  toast(text);
+}
+
+function summarize(best, tried) {
+  const kind = best?.kind || 'other';
+  const n = new Set(tried.filter((t) => t.model).map((t) => t.model)).size;
+  const err = new AiError(messageFor(kind, { n, backup: !!getState().ai.hasKey2, raw: best?.raw || best?.message }), best?.code ?? 0, kind);
+  err.raw = best?.raw;
+  err.tried = tried;
+  update('ai', { lastFail: { kind, at: Date.now(), tried: tried.slice(0, 8) } });
+  return err;
+}
+
+/** بيجرّب الموديلات بالترتيب (وبعدها المفتاح الاحتياطي) لحد ما حد يرد */
+async function withFallback(tier, call, signal) {
+  await ensureModels();
+  const keys = await getKeys();
+  if (!keys.length) throw new AiError(messageFor('nokey'), -1, 'nokey');
+  const tried = [];
+  let best = null;
+  for (const { slot } of keys) {
+    if (keyPaused(slot)) {
+      best = moreImportant(best, new AiError(messageFor('credits'), 429, 'credits'));
+      tried.push({ slot, kind: 'credits', paused: true });
+      continue;
+    }
+    const chain = chainFor(tier, slot);
+    if (!chain.length) {
+      best = moreImportant(best, new AiError(messageFor('quota'), 429, 'quota'));
+      continue;
+    }
+    let credits = 0;
+    for (const model of chain) {
+      try {
+        const r = await call(model, slot);
+        noteSwitch(model, slot, tried);
+        if (tried.length || getState().ai.lastFail) update('ai', { lastFail: null });
+        return r;
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        const kind = e.kind || 'other';
+        tried.push({ model, slot, kind });
+        best = moreImportant(best, e);
+        if (kind === 'nokey' || kind === 'badkey') break; // المفتاح ده مش هينفع بأي موديل
+        if (kind === 'network' || kind === 'timeout') { e.tried = tried; throw e; }
+        if (kind === 'credits') { credits += 1; if (credits >= 2) break; continue; } // الرصيد على الحساب كله، كفاية موديلين
+        coolDown(slot, model, kind, e);
+      }
+    }
+    if (credits) pauseKey(slot);
+  }
+  throw summarize(best, tried);
 }
 
 /** نداء بيرجع JSON مطابق للـ schema */
@@ -153,41 +251,47 @@ export async function aiJson({ tier = 'pro', prompt, schema, system, temperature
   // images: [{ mime: 'image/png', data: '<base64>' }] — بتتبعت كـ inlineData (للمسودّة بالرؤية)
   const contents = [{ role: 'user', parts: [{ text: prompt }, ...images.map((i) => ({ inlineData: { mimeType: i.mime, data: i.data } }))] }];
   const base = { system, temperature, max, schema, signal, timeout: 120000 };
-  return withFallback(tier, async (model) => {
+  return withFallback(tier, async (model, slot) => {
     let r;
     if (search) {
       try {
-        r = await generate(model, contents, { ...base, search: true });
+        r = await generate(model, contents, { ...base, search: true }, slot);
         r.json = parseJson(r.text);
       } catch (e) {
-        if (e.code !== 400 || fatal(e)) throw e;
+        if (e.kind !== 'unsupported') throw e;
       }
       if (!r?.json) {
         // خطوتين: بحث بنص حر ← تحويل لـ JSON
-        const free = await generate(model, contents, { ...base, schema: null, search: true });
-        const lite = getState().ai.models.lite || DEFAULT_MODELS.lite;
-        r = await generate(lite, [{ role: 'user', parts: [{ text: `حوّل المحتوى ده لـ JSON مطابق للـ schema بالظبط. متضيفش معلومات من عندك.\n\n<content>\n${free.text}\n</content>` }] }],
-          { ...base, system: 'You convert text to strict JSON.', temperature: 0.2 });
+        const free = await generate(model, contents, { ...base, schema: null, search: true }, slot);
+        const convert = [{ role: 'user', parts: [{ text: `حوّل المحتوى ده لـ JSON مطابق للـ schema بالظبط. متضيفش معلومات من عندك.\n\n<content>\n${free.text}\n</content>` }] }];
+        const cheap = getState().ai.models.lite || DEFAULT_MODELS.lite;
+        const opts = { ...base, system: 'You convert text to strict JSON.', temperature: 0.2 };
+        try {
+          r = await generate(cheap, convert, opts, slot);
+        } catch (e2) {
+          if (['badkey', 'nokey', 'network', 'timeout'].includes(e2.kind)) throw e2;
+          r = await generate(model, convert, opts, slot); // الرخيص واقف؟ نحوّل بنفس الموديل
+        }
         r.json = parseJson(r.text);
         r.sources = free.sources;
         r.model = model;
       }
     } else {
-      r = await generate(model, contents, base);
+      r = await generate(model, contents, base, slot);
       r.json = parseJson(r.text);
     }
-    if (!r.json || required.some((k) => !(k in r.json))) throw new AiError('هامش رد بشكل غريب، جرّب تاني.', 1);
+    if (!r.json || required.some((k) => !(k in r.json))) throw new AiError('هامش رد بشكل غريب، جرّب تاني.', 1, 'other');
     return { data: r.json, model: r.model, sources: r.sources || [] };
   }, signal);
 }
 
 /** Streaming عبر SSE — كل جزء بيتبعت لـ onText بالنص المتجمع */
 export async function aiStream({ tier = 'pro', contents, system, temperature = 0.8, max = 4096, onText, signal }) {
-  return withFallback(tier, async (model) => {
+  return withFallback(tier, async (model, slot) => {
     let full = '';
     let meta;
     const { res, done } = await request(`${BASE}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
-      { method: 'POST', body: body(contents, { system, temperature, max }) }, 150000, signal);
+      { method: 'POST', body: body(contents, { system, temperature, max }) }, 150000, signal, slot);
     try {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -203,7 +307,7 @@ export async function aiStream({ tier = 'pro', contents, system, temperature = 0
           if (!line.startsWith('data:')) continue;
           let j;
           try { j = JSON.parse(line.slice(5)); } catch { continue; }
-          if (j.error) throw new AiError(j.error.message || 'stream error', j.error.code || 500);
+          if (j.error) throw fromHttp(Number(j.error.code) || 500, j.error.message || 'stream error', j.error.details);
           const piece = partsText(j.candidates?.[0]?.content?.parts);
           if (piece) {
             full += piece;
@@ -214,22 +318,19 @@ export async function aiStream({ tier = 'pro', contents, system, temperature = 0
       }
     } catch (e) {
       // لو الكلام بدأ يوصل نسيبه زي ما هو بدل ما نبدأ من الأول
-      if (!full) throw e instanceof AiError ? e : new AiError('الاتصال اتقطع، جرّب تاني.', 0);
+      if (!full) throw e instanceof AiError ? e : new AiError(messageFor('network'), 0, 'network');
     } finally {
       done();
     }
     countUsage(meta);
-    if (!full) throw new AiError('هامش مردّش، جرّب تاني.', 1);
+    if (!full) throw new AiError('هامش مردّش، جرّب تاني.', 1, 'other');
     return { text: full, model };
   }, signal);
 }
 
-const version = (name) => parseFloat(/gemini-(\d+(?:\.\d+)?)/.exec(name)?.[1] || '0');
-const newest = (list, re) => list.filter((n) => re.test(n)).sort((a, b) => version(b) - version(a))[0];
-
 /** يتأكد من المفتاح ويجيب الموديلات المتاحة، ولو التلقائي شغال يختار أحدث flash */
-export async function checkKey() {
-  const { res, done } = await request(`${BASE}?pageSize=200`, { method: 'GET' }, 20000);
+export async function checkKey(slot = 0) {
+  const { res, done } = await request(`${BASE}?pageSize=200`, { method: 'GET' }, 20000, undefined, (await getKey(slot)) ? slot : 0);
   let data;
   try { data = await res.json(); } finally { done(); }
   const names = (data.models || [])
@@ -239,10 +340,10 @@ export async function checkKey() {
   update('ai', (s) => {
     const models = { ...s.models };
     if (s.auto) {
-      models.pro = newest(names, /^gemini-\d+(\.\d+)?-flash$/) || DEFAULT_MODELS.pro;
-      models.lite = newest(names, /^gemini-\d+(\.\d+)?-flash-lite$/) || DEFAULT_MODELS.lite;
+      models.pro = names.filter((n) => /^gemini-\d+(\.\d+)?-flash$/.test(n)).sort(byNewest)[0] || DEFAULT_MODELS.pro;
+      models.lite = names.filter((n) => /^gemini-\d+(\.\d+)?-flash-lite$/.test(n)).sort(byNewest)[0] || DEFAULT_MODELS.lite;
     }
-    return { ...s, available: names, models, cool: {} };
+    return { ...s, available: names, availableAt: Date.now(), models, cool: {}, creditsUntil: {} };
   });
   return names;
 }

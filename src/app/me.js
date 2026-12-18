@@ -1,6 +1,6 @@
 // أنا: غلاف الكشكول، الأرقام، خريطة المهارات، الستيكرز، الخطة، والإعدادات
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { arNum, dayKey, seeded } from '../lib/ar';
 import { makePlan } from '../lib/actions';
@@ -9,9 +9,10 @@ import { FIELDS, LEVELS, STACK_CHOICES, STICKERS } from '../lib/content';
 import { sharePaper, toast } from '../lib/events';
 import { sourceList } from '../lib/feeds';
 import { haptic, sfx } from '../lib/fx';
-import { checkKey } from '../lib/gemini';
-import { setKey } from '../lib/key';
-import { scheduleReminders } from '../lib/notify';
+import { messageFor } from '../lib/aierr';
+import { checkKey, clearCool } from '../lib/gemini';
+import { getKey, setKey } from '../lib/key';
+import { fmtHour, hourFor, notificationsGranted, syncNotifications, testNotification } from '../lib/notify';
 import { currentStreak } from '../lib/progress';
 import { replaceAll, update, useStore } from '../store/store';
 import { useTheme } from '../theme/theme';
@@ -156,19 +157,30 @@ function Plan({ plan, hasKey }) {
 
 function Settings({ profile }) {
   const set = (patch) => update('profile', patch);
+  const [granted, setGranted] = useState(true);
+  useEffect(() => { notificationsGranted().then(setGranted); }, [profile.reminders]);
   const remind = async (patch) => {
     const next = { ...profile, ...patch };
+    set(patch);
     try {
-      const ok = await scheduleReminders({ enabled: next.reminders, studyTime: next.studyTime, name: next.name });
-      if (!ok) {
-        set({ ...patch, reminders: false });
+      const r = await syncNotifications({ ask: !!next.reminders });
+      setGranted(r.granted || !next.reminders);
+      if (next.reminders && !r.granted) {
+        set({ reminders: false });
         toast('الإشعارات مقفولة — افتحها من إعدادات الموبايل.', 'error');
         return;
       }
-      set(patch);
-      if ('reminders' in patch) toast(patch.reminders ? `هفكّرك كل يوم ${next.studyTime === 'morning' ? '٩ الصبح' : '٩ بالليل'} ⏰` : 'وقّفت التذكير');
+      if ('reminders' in patch) toast(patch.reminders ? `هفكّرك كل يوم الساعة ${fmtHour(hourFor(next))} ⏰` : 'وقّفت الإشعارات');
     } catch (e) {
-      toast('مقدرتش أظبط التذكير على الموبايل ده.', 'error');
+      toast('مقدرتش أظبط الإشعارات على الموبايل ده.', 'error');
+    }
+  };
+  const tryNow = async () => {
+    try {
+      const ok = await testNotification(profile.name);
+      toast(ok ? 'هيجيلك إشعار بعد ٣ ثواني — اطلع من التطبيق وشوفه 👀' : 'الإذن مقفول — افتحه من إعدادات الموبايل.', ok ? 'info' : 'error');
+    } catch (e) {
+      toast('مقدرتش أبعت إشعار تجربة.', 'error');
     }
   };
   return (
@@ -186,14 +198,32 @@ function Settings({ profile }) {
       <Label>وقت المذاكرة</Label>
       <Chips options={[{ value: 15, label: '١٥ د' }, { value: 30, label: '٣٠ د' }, { value: 60, label: 'ساعة' }]} value={profile.dailyMinutes} onChange={(dailyMinutes) => set({ dailyMinutes })} />
       <View style={{ paddingTop: 10 }}>
-        <Chips options={[{ value: 'morning', label: 'الصبح', emoji: '☀️' }, { value: 'evening', label: 'بالليل', emoji: '🌙' }]} value={profile.studyTime} onChange={(studyTime) => remind({ studyTime })} />
+        <Chips options={[{ value: 'morning', label: 'الصبح', emoji: '☀️' }, { value: 'evening', label: 'بالليل', emoji: '🌙' }]} value={profile.studyTime} onChange={(studyTime) => remind({ studyTime, remindHour: null })} />
       </View>
       <Label>الموبايل</Label>
       <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 9 }}>
-        <Sticker emoji="⏰" label="تذكير يومي" tone="hlGreen" selected={profile.reminders} onPress={() => remind({ reminders: !profile.reminders })} />
+        <Sticker emoji="⏰" label="الإشعارات" tone="hlGreen" selected={profile.reminders} onPress={() => remind({ reminders: !profile.reminders })} />
         <Sticker emoji="📳" label="اهتزاز" tone="hlBlue" selected={profile.haptics} onPress={() => set({ haptics: !profile.haptics })} />
         <Sticker emoji="🔊" label="أصوات الورق والقلم" selected={profile.sfx} onPress={() => { set({ sfx: !profile.sfx }); if (!profile.sfx) setTimeout(() => sfx('flip'), 60); }} />
       </View>
+      {profile.reminders ? (
+        <View>
+          <Label>الساعة اللي أفكّرك فيها</Label>
+          <Chips options={[8, 9, 12, 15, 18, 21, 22].map((h) => ({ value: h, label: fmtHour(h) }))} value={hourFor(profile)} onChange={(remindHour) => remind({ remindHour })} />
+          <Label>إيه اللي يفكّرني؟</Label>
+          <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 9 }}>
+            <Sticker emoji="📄" label="صفحة النهارده" tone="hlYellow" selected={profile.nDaily !== false} onPress={() => remind({ nDaily: profile.nDaily === false })} />
+            <Sticker emoji="🗂️" label="كروت مستنية" tone="hlGreen" selected={profile.nReview !== false} onPress={() => remind({ nReview: profile.nReview === false })} />
+            <Sticker emoji="🔥" label="حماية الستريك" tone="hlPink" selected={profile.nStreak !== false} onPress={() => remind({ nStreak: profile.nStreak === false })} />
+            <Sticker emoji="🎤" label="سؤال إنترفيو" tone="hlBlue" selected={!!profile.nInterview} onPress={() => remind({ nInterview: !profile.nInterview })} />
+          </View>
+          <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10, paddingTop: 12 }}>
+            <Btn title="جرّب إشعار دلوقتي" icon="sparkle" small variant="ghost" onPress={tryNow} />
+            {!granted ? <Btn title="افتح إعدادات الموبايل" small variant="primary" onPress={() => Linking.openSettings()} /> : null}
+          </View>
+          {!granted ? <T v="small" c="redPen">إذن الإشعارات مقفول للتطبيق — افتح إعدادات الموبايل وفعّله.</T> : null}
+        </View>
+      ) : null}
     </Section>
   );
 }
@@ -257,8 +287,11 @@ function Sources() {
 function Brain() {
   const ai = useStore((s) => s.ai);
   const [key, setKeyText] = useState('');
+  const [key2, setKey2Text] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busy2, setBusy2] = useState(false);
   const usage = ai.usage[dayKey()] || { calls: 0, in: 0, out: 0 };
+  const cooled = Object.entries(ai.cool || {}).filter(([, until]) => until > Date.now()).length;
 
   const save = async () => {
     const value = key.trim();
@@ -271,10 +304,29 @@ function Brain() {
       haptic('success');
       toast('هامش صحي ✨ المفتاح شغال.');
     } catch (e) {
-      if (e.code === 400 || e.code === 403) await setKey('');
+      if (e.kind === 'badkey') await setKey('');
       toast(e.message, 'error');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const saveBackup = async () => {
+    const value = key2.trim();
+    if (value.length < 20) return toast('المفتاح شكله ناقص — انسخه كله.', 'error');
+    if (value === (await getKey(0))) return toast('ده نفس المفتاح الأساسي — هات مفتاح من مشروع تاني.', 'error');
+    setBusy2(true);
+    try {
+      await setKey(value, 1);
+      await checkKey(1);
+      setKey2Text('');
+      haptic('success');
+      toast('المفتاح الاحتياطي اتحفظ ✓ هيشتغل لو الأساسي خلص رصيده.');
+    } catch (e) {
+      if (e.kind === 'badkey') await setKey('', 1);
+      toast(e.message, 'error');
+    } finally {
+      setBusy2(false);
     }
   };
 
@@ -296,9 +348,21 @@ function Brain() {
         <View style={{ paddingTop: 10 }}>
           <T v="small">الشغل التقيل: <T v="code" ltr>{ai.models.pro}</T></T>
           <T v="small">الشغل الخفيف: <T v="code" ltr>{ai.models.lite}</T></T>
+          {ai.active ? <T v="small">آخر موديل رد: <T v="code" ltr>{ai.active.model}</T>{ai.active.slot ? ' (المفتاح الاحتياطي)' : ''}</T> : null}
+          {cooled ? <T v="small" c="redPen">{arNum(cooled)} موديل واخد استراحة دلوقتي — هامش بيقلب على غيره لوحده.</T> : null}
+          {ai.lastFail && Date.now() - ai.lastFail.at < 3600000 ? <T v="small" c="redPen">{messageFor(ai.lastFail.kind, { backup: ai.hasKey2 })}</T> : null}
           <T v="small">النهارده: {arNum(usage.in + usage.out)} token · {arNum(usage.calls)} نداء</T>
-          <View style={{ alignItems: 'flex-start', paddingTop: 8 }}>
+          <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10, paddingTop: 8 }}>
             <Btn title="حدّث أسماء الموديلات" icon="refresh" small variant="ghost" onPress={async () => { try { await checkKey(); toast('الموديلات متحدثة ✓'); } catch (e) { toast(e.message, 'error'); } }} />
+            {cooled || ai.lastFail ? <Btn title="صفّر الاستراحات" small variant="ghost" onPress={() => { clearCool(); update('ai', { lastFail: null }); toast('جرّب دلوقتي ✓'); }} /> : null}
+          </View>
+          <T v="bold" style={{ paddingTop: 16 }}>مفتاح احتياطي (اختياري)</T>
+          <T v="small">لو الرصيد خلص على المفتاح الأساسي، هامش بيكمّل على المفتاح ده. لازم يبقى من مشروع تاني في Google AI Studio.</T>
+          <T v="body">الحالة: {ai.hasKey2 ? <T v="body" c="greenPen">✓ محفوظ</T> : <T v="body" c="pencil">مفيش</T>}</T>
+          <Field label={ai.hasKey2 ? 'غيّر المفتاح الاحتياطي' : 'المفتاح الاحتياطي'} value={key2} onChangeText={setKey2Text} ltr secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="AIza…" style={{ marginTop: 6 }} />
+          <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10 }}>
+            <Btn title="احفظ الاحتياطي" small variant="primary" busy={busy2} onPress={saveBackup} />
+            {ai.hasKey2 ? <Btn title="شيله" small variant="ghost" onPress={() => setKey('', 1)} /> : null}
           </View>
         </View>
       ) : null}
@@ -320,8 +384,10 @@ export default function Me() {
   const wipe = async () => {
     if (!(await confirm('تقطّع الكشكول كله؟', 'الكشاكيل والكروت واليوميات والمفتاح هيتمسحوا ومش هيرجعوا. صدّر نسخة الأول لو محتاجها.', 'قطّعه'))) return;
     sfx('tear');
-    await scheduleReminders({ enabled: false }).catch(() => {});
+    update('profile', { reminders: false });
+    await syncNotifications().catch(() => {});
     await setKey('');
+    await setKey('', 1);
     await replaceAll({});
     router.replace('/welcome');
   };

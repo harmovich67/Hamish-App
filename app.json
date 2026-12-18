@@ -3,7 +3,7 @@
     "name": "هامش",
     "slug": "hamesh",
     "scheme": "hamesh",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "automatic",
@@ -20,7 +20,10 @@
         "foregroundImage": "./assets/images/android-foreground.png",
         "backgroundImage": "./assets/images/android-background.png",
         "monochromeImage": "./assets/images/android-monochrome.png"
-      }
+      },
+      "permissions": [
+        "POST_NOTIFICATIONS"
+      ]
     },
     "web": {
       "favicon": "./assets/images/favicon.png",
@@ -29,6 +32,7 @@
     },
     "plugins": [
       "expo-router",
+      "./plugins/withProcessText",
       "expo-status-bar",
       "expo-secure-store",
       "expo-font",
@@ -84,6 +88,24 @@
               "armeabi-v7a"
             ]
           }
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": false,
+          "savePhotosPermission": "هامش بيحفظ صور الكروت والورق اللي بتعملها في ألبوم Hamesh.",
+          "granularPermissions": [
+            "photo"
+          ]
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "هامش بيستخدم الكاميرا عشان تصوّر نص أو كود أو ورقة وهامش يقراها ويشرحهالك.",
+          "photosPermission": false,
+          "microphonePermission": false
         }
       ]
     ],

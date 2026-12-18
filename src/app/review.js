@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { addDays, arDate, arNum, dayKey } from '../lib/ar';
+import { shareCard } from '../lib/cardshare';
 import { toast } from '../lib/events';
 import { haptic, sfx } from '../lib/fx';
 import { addCardManual, cardMessage, dueCards, removeCard, review } from '../lib/srs';
@@ -95,6 +96,9 @@ function Deck({ card, position, left, onGrade }) {
       ) : (
         <T v="small" center c="pencil">لمسة عشان تشوف الإجابة</T>
       )}
+      <View style={{ alignItems: 'center', paddingTop: 4 }}>
+        <Btn title="شارك الكارت" icon="scissors" small variant="ghost" onPress={() => shareCard(card)} />
+      </View>
       <T v="tiny" center c="pencil" style={{ paddingTop: 6 }}>باقي {arNum(left)} كارت · اسحب يمين = عارفها · شمال = لسه</T>
     </View>
   );
@@ -230,6 +234,7 @@ export default function Review() {
                   <T v="tiny" c="pencil">{ORIGIN[c.origin] || ''}</T>
                 </View>
               </View>
+              <Btn icon="scissors" iconOnly small label="شارك الكارت" variant="ghost" onPress={() => shareCard(c)} />
               <Btn icon="trash" iconOnly small label="امسح الكارت" variant="ghost" onPress={async () => { if (await confirm('تمسح الكارت ده؟', c.front.slice(0, 120))) removeCard(c.id); }} />
             </View>
           )) : null}
