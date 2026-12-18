@@ -11,6 +11,7 @@ import { useTheme } from '../../theme/theme';
 import { F } from '../../theme/tokens';
 import { Dashed, ICard, Sticky } from '../../ui/cards';
 import { Writing } from '../../ui/extras';
+import { WikiWhileWaiting } from '../../ui/termsheet';
 import { Markdown } from '../../ui/markdown';
 import { confirm } from '../../ui/overlays';
 import { Page } from '../../ui/paper';
@@ -146,6 +147,7 @@ export default function Lesson() {
       {!ready ? (
         <View style={{ paddingTop: 16 }}>
           {busy ? <Writing label={MSGS[msg]} sub="الدرس بيتكتب مرة واحدة ويتحفظ على موبايلك" /> : null}
+          <WikiWhileWaiting busy={busy} text={`${lesson.title} ${lesson.chapterTitle || ''} ${nb.title} ${lesson.summary || ''}`} />
           {error ? (
             <Dashed>
               <T v="note" c="redPen">{error}</T>

@@ -3,6 +3,8 @@ import { getState, update } from '../store/store';
 import { dayKey, dayOfYear } from './ar';
 import { CHALLENGES, CONCEPTS, QUOTES } from './content';
 import { aiJson, clearCool } from './gemini';
+import { entryAsConcept, entryOfDay } from './wiki';
+import { ENTRIES } from './wiki-data';
 import { getKey } from './key';
 import { continueLesson } from './notebooks';
 import { activity, checkStickers } from './progress';
@@ -27,7 +29,8 @@ export function fallbackPage(news) {
   ];
   return {
     greeting: greetings[seed % 3],
-    concept: CONCEPTS[seed % CONCEPTS.length],
+    // سطر اليوم: بالدور من الأفكار الجاهزة + موسوعة هامش (١٩٠+ مصطلح)
+    concept: (seed % (CONCEPTS.length + ENTRIES.length)) < CONCEPTS.length ? CONCEPTS[seed % CONCEPTS.length] : entryAsConcept(entryOfDay(seed)),
     challenge: CHALLENGES[seed % CHALLENGES.length],
     news_picks: news.slice(0, NEWS_LIMIT).map((n) => ({ feed_item_id: n.nid, why_for_you: n.why || 'خبر جديد في مجالك' })),
     fresh: [],
@@ -60,6 +63,13 @@ export function buildDaily({ force = false } = {}) {
     let tried = [];
     if (key) {
       if (force) clearCool();
+      // لو هامش اتأخر عن ٥ ثواني وانت لسه معندكش صفحة: صفحة من الموسوعة تظهر فوراً، والصفحة الكاملة تحل محلها لما تخلص
+      const onSlow = () => {
+        if (getState().daily.pages[today]) return;
+        const fb = fallbackPage(news);
+        const temp = { date: today, at: Date.now(), model: 'offline', switched: false, error: null, errorCode: 0, errorKind: null, tried: [], pending: true, payload: fb, answer: '', feedback: null };
+        update('daily', (d) => ({ ...d, pages: { ...d.pages, [today]: temp } }));
+      };
       try {
         const { pages } = getState().daily;
         const recentConcepts = Object.keys(pages).sort().reverse().slice(0, 10).map((d) => pages[d].payload?.concept?.title).filter(Boolean);
@@ -71,6 +81,7 @@ export function buildDaily({ force = false } = {}) {
           search: true,
           temperature: 0.8,
           required: ['concept', 'challenge'],
+          onSlow,
         });
         payload = { ...r.data, sources: r.sources };
         model = r.model;
@@ -89,9 +100,10 @@ export function buildDaily({ force = false } = {}) {
     payload.news_picks = (payload.news_picks || []).filter((p) => ids.has(Number(p.feed_item_id))).slice(0, NEWS_LIMIT);
     if (!payload.news_picks.length) payload.news_picks = fallbackPage(news).news_picks;
 
-    const sameChallenge = existing?.payload.challenge?.title === payload.challenge?.title;
-    const switched = model !== 'offline' && model !== getState().ai.models.pro;
-    const page = { date: today, at: Date.now(), model, switched, error, errorCode, errorKind, tried, payload, answer: sameChallenge ? existing.answer : '', feedback: sameChallenge ? existing.feedback : null };
+    const latest = getState().daily.pages[today] || existing;
+    const sameChallenge = latest?.payload.challenge?.title === payload.challenge?.title;
+    const switched = false;
+    const page = { date: today, at: Date.now(), model, switched, error, errorCode, errorKind, tried, payload, answer: sameChallenge ? latest.answer : '', feedback: sameChallenge ? latest.feedback : null };
     update('daily', (d) => {
       const pages = { ...d.pages, [today]: page };
       for (const k of Object.keys(pages).sort().slice(0, -40)) delete pages[k];

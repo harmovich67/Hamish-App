@@ -12,6 +12,8 @@ import { NotebookCover, Writing } from '../ui/extras';
 import { Page } from '../ui/paper';
 import { Btn, InkTitle, MNote, Sticker, STICKER_TONES } from '../ui/sketch';
 import { Field, T } from '../ui/text';
+import { arNum } from '../lib/ar';
+import { entryCount } from '../lib/wiki';
 
 function Shelf({ list, lessons }) {
   const t = useTheme();
@@ -67,6 +69,12 @@ export default function Books() {
     <Page seed="books">
       <T v="h1">الكشاكيل</T>
       <T v="note" c="inkSoft">كل كشكول = موضوع كامل بفصوله ودروسه، متفصّل على قدك.</T>
+
+      <Sticky tape color="stickyBlue" tilt={-1} onPress={() => router.push('/wiki')} label="افتح موسوعة هامش" style={{ marginTop: 18 }}>
+        <T v="h2">📚 موسوعة هامش</T>
+        <T v="note">{`${arNum(entryCount())} مصطلح بالعامية بأمثلة ونصايح إنترفيو — بتفتح فوراً حتى من غير نت.`}</T>
+        <T v="small" c="inkBlue">دوّر، اتصفح الأقسام، وشوف تظليلاتك ←</T>
+      </Sticky>
 
       <View style={{ marginTop: 24 }}>
         <MNote top={4}>✚</MNote>

@@ -1,8 +1,8 @@
 // صفحة النهارده
 import { Redirect, router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, Linking, Pressable, View } from 'react-native';
-import { arDate, arNum, dayKey, timeAgo } from '../lib/ar';
+import { arDate, arNum, dayKey, dayOfYear, timeAgo } from '../lib/ar';
 import { buildDaily, gradeChallenge } from '../lib/daily';
 import { dailyPick } from '../lib/interview';
 import { dailyThreads } from '../lib/redthread';
@@ -21,6 +21,8 @@ import { Page } from '../ui/paper';
 import { Score } from '../ui/score';
 import { ThreadCard } from '../ui/thread';
 import { kindFromCode } from '../ui/aierror';
+import { TermChip } from '../ui/termsheet';
+import { entryCount, entryOfDay, findTerms } from '../lib/wiki';
 import { Btn, Highlight, InkTitle, MNote, Wave } from '../ui/sketch';
 import { Field, T } from '../ui/text';
 
@@ -43,7 +45,38 @@ export { Score };
 // أول الهوم: الزائر مبيشوفش أي حاجة عن Gemini أو المفاتيح أو أسماء الموديلات.
 // من غير مفتاح → الصفحة الاحتياطية بتظهر عادي من غير أي رسالة. وفي أي عطل تاني → سطر ودود + «جرّب تاني».
 // التفاصيل التقنية (المفتاح، الموديلات) موجودة في «أنا» ← مخ هامش.
+/** 📚 من الموسوعة: المصطلحات اللي في سطر اليوم (أو مصطلحات اليوم) — تضغط تعرف معناها فوراً */
+function WikiToday({ concept, day }) {
+  const ids = useMemo(() => {
+    const found = [];
+    if (concept.wiki) found.push(concept.wiki);
+    for (const m of findTerms(`${concept.title || ''} ${concept.explain_md || ''}`)) if (!found.includes(m.id)) found.push(m.id);
+    const seed = dayOfYear();
+    for (let i = 0; found.length < 5 && i < 12; i += 1) { const e = entryOfDay(seed * 7 + i * 31); if (e && !found.includes(e.id)) found.push(e.id); }
+    return found.slice(0, 5);
+  }, [concept, day]);
+  return (
+    <View style={{ marginTop: 22 }}>
+      <InkTitle color="inkBlue">📚 من الموسوعة</InkTitle>
+      <T v="small" c="inkSoft" style={{ paddingBottom: 6 }}>مصطلحات ممكن تسأل عنها النهارده — اضغط على أي واحد يطلعلك معناه على طول.</T>
+      <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 }}>
+        {ids.map((id) => <TermChip key={id} id={id} />)}
+      </View>
+      <Pressable accessibilityRole="link" onPress={() => router.push('/wiki')} style={{ paddingTop: 8, minHeight: 36, justifyContent: 'center' }}>
+        <T v="small" c="inkBlue" style={{ textDecorationLine: 'underline' }}>{`افتح الموسوعة كلها (${arNum(entryCount())} مصطلح) ←`}</T>
+      </Pressable>
+    </View>
+  );
+}
+
 function OfflineBanner({ page, busy, onRetry }) {
+  if (page.pending) {
+    return (
+      <Dashed color="inkBlue">
+        <T v="note" c="inkBlue" style={{ fontSize: 15.5, lineHeight: 29 }}>✍️ هامش لسه بيكتب صفحتك الكاملة — دي صفحة من الموسوعة لحد ما يخلص.</T>
+      </Dashed>
+    );
+  }
   const kind = page.errorKind || kindFromCode(page.errorCode ?? 0, page.error);
   if (kind === 'nokey') return null;
   return (
@@ -100,6 +133,7 @@ function Challenge({ page }) {
         <Btn title="شخبط فكرتك" icon="ruler" small variant="ghost" onPress={() => openScratch()} />
         <Btn title="صوّر لهامش" icon="camera" small variant="ghost" onPress={() => router.push({ pathname: '/ask', params: { snap: '1' } })} />
         <Btn title="فكّرني" icon="bell" small variant="ghost" onPress={() => router.push('/remind')} />
+        <Btn title="الموسوعة" icon="book" small variant="ghost" onPress={() => router.push('/wiki')} />
       </View>
       {busy ? <Writing label="هامش بيصحّح بالقلم الأحمر" /> : null}
       {fb && !busy ? (
@@ -167,7 +201,7 @@ export default function Today() {
       {!p ? (
         <View style={{ paddingTop: 30 }}>
           <T v="h1" center>صفحة النهارده</T>
-          <Writing label="هامش بيكتبلك صفحة النهارده" sub={hasKey ? 'بياخد حوالي نص دقيقة أول مرة' : undefined} />
+          <Writing label="هامش بيكتبلك صفحة النهارده" sub={hasKey ? 'لو اتأخر، الموسوعة هتلحقك بصفحة في ثواني' : undefined} />
         </View>
       ) : (
         <>
@@ -190,6 +224,8 @@ export default function Today() {
               <Btn title="قصّ وشارك" icon="scissors" small variant="ghost" onPress={() => sharePaper({ badge: '📌 سطر اليوم · هامش', title: c.title, body: plain(c.explain_md), code: c.code || '', note: c.margin_note || '', filename: 'hamish-today.png' })} />
             </View>
           </View>
+
+          <WikiToday concept={c} day={day} />
 
           {iq ? (
             <View style={{ marginTop: 26 }}>

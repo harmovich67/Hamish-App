@@ -10,7 +10,7 @@ import { sharePaper, toast } from '../lib/events';
 import { sourceList } from '../lib/feeds';
 import { haptic, sfx } from '../lib/fx';
 import { messageFor } from '../lib/aierr';
-import { checkKey, clearCool } from '../lib/gemini';
+import { checkKey, clearCool, MODEL } from '../lib/gemini';
 import { getKey, setKey } from '../lib/key';
 import { fmtHour, hourFor, notificationsGranted, syncNotifications, testNotification } from '../lib/notify';
 import { currentStreak } from '../lib/progress';
@@ -349,14 +349,14 @@ function Brain() {
       </View>
       {ai.hasKey ? (
         <View style={{ paddingTop: 10 }}>
-          <T v="small">الشغل التقيل: <T v="code" ltr>{ai.models.pro}</T></T>
-          <T v="small">الشغل الخفيف: <T v="code" ltr>{ai.models.lite}</T></T>
-          {ai.active ? <T v="small">آخر موديل رد: <T v="code" ltr>{ai.active.model}</T>{ai.active.slot ? ' (المفتاح الاحتياطي)' : ''}</T> : null}
-          {cooled ? <T v="small" c="redPen">{arNum(cooled)} موديل واخد استراحة دلوقتي — هامش بيقلب على غيره لوحده.</T> : null}
+          <T v="small">الموديل: <T v="code" ltr>{MODEL}</T> (ثابت — الأسرع)</T>
+          <T v="small">لو الرد اتأخر أكتر من ٥ ثواني، موسوعة هامش بتلحقك بالإجابة لحد ما يخلص.</T>
+          {ai.active?.slot ? <T v="small">آخر رد كان من المفتاح الاحتياطي</T> : null}
+          {cooled ? <T v="small" c="redPen">المفتاح واخد استراحة دلوقتي — هامش هيرد من الموسوعة أو المفتاح الاحتياطي.</T> : null}
           {ai.lastFail && Date.now() - ai.lastFail.at < 3600000 ? <T v="small" c="redPen">{messageFor(ai.lastFail.kind, { backup: ai.hasKey2 })}</T> : null}
           <T v="small">النهارده: {arNum(usage.in + usage.out)} token · {arNum(usage.calls)} نداء</T>
           <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10, paddingTop: 8 }}>
-            <Btn title="حدّث أسماء الموديلات" icon="refresh" small variant="ghost" onPress={async () => { try { await checkKey(); toast('الموديلات متحدثة ✓'); } catch (e) { toast(e.message, 'error'); } }} />
+            <Btn title="اختبر المفتاح" icon="refresh" small variant="ghost" onPress={async () => { try { await checkKey(); toast('المفتاح شغال ✓'); } catch (e) { toast(e.message, 'error'); } }} />
             {cooled || ai.lastFail ? <Btn title="صفّر الاستراحات" small variant="ghost" onPress={() => { clearCool(); update('ai', { lastFail: null }); toast('جرّب دلوقتي ✓'); }} /> : null}
           </View>
           <T v="bold" style={{ paddingTop: 16 }}>مفتاح احتياطي (اختياري)</T>

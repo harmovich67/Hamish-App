@@ -45,7 +45,7 @@ export function Inline({ text, mark }) {
   });
 }
 
-export function Markdown({ children, mark, v = 'body', c, ltr, sel = true }) {
+export function Markdown({ children, mark, v = 'body', c, ltr, sel = true, terms = true }) {
   const blocks = useMemo(() => parseBlocks(children), [children]);
   return (
     <View>
@@ -56,18 +56,18 @@ export function Markdown({ children, mark, v = 'body', c, ltr, sel = true }) {
           return (
             <View key={i} style={{ flexDirection: ltr ? 'row' : 'row-reverse', gap: 8 }}>
               <T v={v} c="redPen" ltr={ltr} style={{ fontFamily: F.handBold }}>{b.n ? `${b.n}.` : '•'}</T>
-              <SText text={b.text} mark={mark} sel={sel} v={v} c={c} ltr={ltr} style={{ flex: 1 }} />
+              <SText text={b.text} mark={mark} sel={sel} terms={terms} v={v} c={c} ltr={ltr} style={{ flex: 1 }} />
             </View>
           );
         }
         if (b.type === 'quote') {
           return (
             <View key={i} style={ltr ? { borderLeftWidth: 3, borderColor: '#B9CFE8', paddingLeft: 10 } : { borderRightWidth: 3, borderColor: '#B9CFE8', paddingRight: 10 }}>
-              <SText text={b.text} mark={mark} sel={sel} v="note" c="inkSoft" ltr={ltr} />
+              <SText text={b.text} mark={mark} sel={sel} terms={terms} v="note" c="inkSoft" ltr={ltr} />
             </View>
           );
         }
-        return <SText key={i} text={b.text} mark={mark} sel={sel} v={v} c={c} ltr={ltr} style={{ marginBottom: 8 }} />;
+        return <SText key={i} text={b.text} mark={mark} sel={sel} terms={terms} v={v} c={c} ltr={ltr} style={{ marginBottom: 8 }} />;
       })}
     </View>
   );

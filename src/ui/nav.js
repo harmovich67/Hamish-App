@@ -56,7 +56,7 @@ export const TABS = [
 ];
 
 export function tabFor(path) {
-  if (path.startsWith('/books') || path.startsWith('/notebook') || path.startsWith('/lesson')) return '/books';
+  if (path.startsWith('/books') || path.startsWith('/notebook') || path.startsWith('/lesson') || path.startsWith('/wiki')) return '/books';
   if (path.startsWith('/interview')) return '/interview';
   if (path.startsWith('/gazette') || path.startsWith('/share')) return '/gazette';
   if (path.startsWith('/review')) return '/review';

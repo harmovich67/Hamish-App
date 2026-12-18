@@ -26,6 +26,7 @@ import { Overlays } from '../ui/overlays';
 import { ScratchHost } from '../ui/scratch';
 import { ShareCardHost } from '../ui/sharecard';
 import { SelectionHost } from '../ui/selbar';
+import { TermHost } from '../ui/termsheet';
 import { Splash } from '../ui/splash';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -72,6 +73,7 @@ function Shell() {
         <Stack.Screen name="journal" options={{ animation: 'slide_from_left', animationDuration: 260 }} />
         <Stack.Screen name="share" options={{ animation: 'slide_from_bottom', animationDuration: 260 }} />
         <Stack.Screen name="remind" options={{ animation: 'slide_from_bottom', animationDuration: 260 }} />
+        <Stack.Screen name="wiki" options={{ animation: 'slide_from_left', animationDuration: 240 }} />
       </Stack>
       {showNav ? <Fab /> : null}
       {showNav ? <TabBar /> : null}
@@ -80,6 +82,7 @@ function Shell() {
       <Overlays />
       <ShareCardHost />
       <SelectionHost />
+      <TermHost />
     </View>
   );
 }

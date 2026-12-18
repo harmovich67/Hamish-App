@@ -11,6 +11,8 @@ import { haptic, sfx } from '../lib/fx';
 import { aiStream, clearCool } from '../lib/gemini';
 import { askAboutImages, canPersistImageUri } from '../lib/snap';
 import { activity } from '../lib/progress';
+import { getEntry, localAnswer } from '../lib/wiki';
+import { openTerm } from '../lib/termbus';
 import * as P from '../lib/prompts';
 import { getState, uid, update, useStore } from '../store/store';
 import { useTheme } from '../theme/theme';
@@ -28,6 +30,18 @@ import { Btn, MNote, Sticker } from '../ui/sketch';
 import { T } from '../ui/text';
 
 const TONES = ['hlYellow', 'hlPink', 'hlBlue', 'hlGreen'];
+
+function WikiChip({ id }) {
+  const t = useTheme();
+  const e = getEntry(id);
+  if (!e) return null;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`افتح ${e.term} في الموسوعة`} hitSlop={4} onPress={() => openTerm(id)}
+      style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 4, minHeight: 32, paddingHorizontal: 10, borderRadius: 16, backgroundColor: t.hlYellow }}>
+      <T v="small" ltr style={{ fontFamily: F.sansMed }}>{e.term}</T>
+    </Pressable>
+  );
+}
 const EXAMPLES = ['إيه الفرق بين process و thread؟', 'اشرحلي Big-O بمثال من الحياة', 'أعمل إيه عشان أبقى Senior؟'];
 
 export default function Ask() {
@@ -42,6 +56,7 @@ export default function Ask() {
   const [live, setLive] = useState(null);
   const [fail, setFail] = useState(null);
   const [reading, setReading] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [menu, setMenu] = useState(!!params.snap);
   const snapState = useSnap();
   const { snap } = snapState;
@@ -53,42 +68,73 @@ export default function Ask() {
   const toEnd = () => scroll.current?.scrollToEnd?.({ animated: true });
   useEffect(() => { if (!messages.length) return undefined; const x = setTimeout(toEnd, 250); return () => clearTimeout(x); }, [messages.length]);
 
+  // الموسوعة بترد فوراً لو مفيش مفتاح، أو بعد ٥ ثواني لو هامش اتأخر — والرد الكامل بييجي بعدها
+  const addWiki = (local, extra = '') => update('chat', (c) => ({
+    messages: [...c.messages, { id: uid(), role: 'model', src: 'wiki', content: `${local.md}${extra}`, ids: local.ids, mode }].slice(-60),
+  }));
+
   const send = async (value = text) => {
     const q = value.trim().slice(0, 12000);
     if (!q || streaming) return;
-    if (!hasKey) return toast('حط مفتاح Gemini من صفحة «أنا» عشان هامش يرد.', 'error');
     haptic('light');
     sfx('pencil');
     setFail(null);
-    const history = getState().chat.messages.slice(-10);
+    const local = localAnswer(q);
+    const history = getState().chat.messages.filter((m) => m.src !== 'wiki').slice(-10);
     const mine = { id: uid(), role: 'user', content: q, mode };
     update('chat', (c) => ({ messages: [...c.messages, mine].slice(-60) }));
     setText('');
+    if (!hasKey) {
+      if (local.kind !== 'none') addWiki(local, '\n\n_لو فعّلت مخ هامش من صفحة «أنا» هيرد على أي سؤال بالتفصيل._');
+      else update('chat', (c) => ({ messages: [...c.messages, { id: uid(), role: 'model', src: 'wiki', content: 'ملقتش ده في الموسوعة لسه 📚 — جرّب تكتب اسم المصطلح بالإنجليزي، أو فعّل مخ هامش من صفحة «أنا» عشان يرد على أي سؤال.', ids: [], mode }].slice(-60) }));
+      activity('chat', XP.chat);
+      return;
+    }
     setLive('');
+    setSlow(false);
+    let shown = false;
+    const showLocal = () => {
+      if (shown || local.kind === 'none') { setSlow(true); return; }
+      shown = true;
+      addWiki(local);
+      setSlow(true);
+      toEnd();
+    };
     const contents = [...history.map((h) => ({ role: h.role === 'user' ? 'user' : 'model', parts: [{ text: h.content.slice(0, 4000) }] })), { role: 'user', parts: [{ text: q }] }];
     abort.current = new AbortController();
     let last = 0;
     try {
       const r = await aiStream({
-        tier: 'pro', contents, temperature: 0.8, max: 4096, signal: abort.current.signal,
+        tier: 'lite', contents, temperature: 0.7, max: 3072, signal: abort.current.signal,
         system: `${P.system()}\n\nالوضع: ${MODES[mode][0]} — ${MODES[mode][1]}`,
+        onSlow: showLocal,
         onText: (full) => {
           const now = Date.now();
           if (now - last > 120) { last = now; setLive(full); toEnd(); }
         },
       });
-      update('chat', (c) => ({ messages: [...c.messages, { id: uid(), role: 'model', content: r.text, mode }].slice(-60) }));
+      const wiki = !shown && (local.kind === 'entry' || local.kind === 'compare') ? local.ids.slice(0, local.kind === 'compare' ? 2 : 1) : [];
+      update('chat', (c) => ({ messages: [...c.messages, { id: uid(), role: 'model', content: r.text, mode, wiki }].slice(-60) }));
       activity('chat', XP.chat);
     } catch (e) {
-      // السؤال يرجع لخانة الكتابة بدل ما يضيع
-      update('chat', (c) => ({ messages: c.messages.filter((m) => m.id !== mine.id) }));
-      setText(q);
-      if (!abort.current.signal.aborted) {
-        if (['credits', 'quota', 'quota_day', 'busy', 'badkey', 'nomodel', 'denied'].includes(e.kind)) setFail({ kind: e.kind, message: e.message, tried: e.tried || [], q });
-        else toast(e.message, 'error');
+      const aborted = abort.current.signal.aborted;
+      // لو الموسوعة لحقت ترد، نسيب السؤال وردها زي ما هما
+      if (!aborted && local.kind !== 'none') {
+        if (!shown) { shown = true; addWiki(local); }
+        if (['credits', 'quota', 'quota_day', 'badkey', 'denied'].includes(e.kind)) setFail({ kind: e.kind, message: e.message, tried: e.tried || [], q, soft: true });
+        else toast('هامش مش متاح دلوقتي — رديت عليك من الموسوعة 📚');
+      } else if (!shown) {
+        // السؤال يرجع لخانة الكتابة بدل ما يضيع
+        update('chat', (c) => ({ messages: c.messages.filter((m) => m.id !== mine.id) }));
+        setText(q);
+        if (!aborted) {
+          if (['credits', 'quota', 'quota_day', 'busy', 'badkey', 'nomodel', 'denied'].includes(e.kind)) setFail({ kind: e.kind, message: e.message, tried: e.tried || [], q });
+          else toast(e.message, 'error');
+        }
       }
     } finally {
       setLive(null);
+      setSlow(false);
     }
   };
 
@@ -145,8 +191,7 @@ export default function Ask() {
     const q = selectionQuestion(sel);
     setMode('explain');
     setText(q);
-    if (hasKey && !streaming) send(q);
-    else if (!hasKey) toast('حط مفتاح Gemini من صفحة «أنا» عشان هامش يرد.', 'error');
+    if (!streaming) send(q);
   }, [params.sel, params.t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toCard = (i) => {
@@ -194,12 +239,15 @@ export default function Ask() {
             <Icon name="pen-red" size={17} />
             <T v="note" style={{ fontSize: 15.5 }}>القلم الأحمر</T>
           </Pressable>
+          <Pressable accessibilityRole="link" onPress={() => router.push('/wiki')} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 6, backgroundColor: t.hlBlue, borderRadius: 6, paddingHorizontal: 12, minHeight: 40, transform: [{ rotate: '-1.2deg' }] }}>
+            <T v="note" style={{ fontSize: 15.5 }}>📚 الموسوعة</T>
+          </Pressable>
         </View>
         {fail ? <AiErrorBox kind={fail.kind} message={fail.message} tried={fail.tried} onRetry={() => { clearCool(); if (fail.snap) sendSnap(); else send(fail.q); }} style={{ marginTop: 12 }} /> : null}
         {!hasKey ? (
           <Dashed>
-            <T v="note" c="redPen" style={{ fontSize: 15.5, lineHeight: 29 }}>هامش لسه مش متوصل بالـ AI — حط مفتاح Gemini وارجع.</T>
-            <View style={{ alignItems: 'flex-end', paddingTop: 8 }}><Btn title="حط المفتاح" small variant="primary" onPress={() => router.push('/me')} /></View>
+            <T v="note" c="inkSoft" style={{ fontSize: 15.5, lineHeight: 29 }}>اسأل عادي — الموسوعة هترد عليك على طول 📚. ولو فعّلت مخ هامش هيرد على أي سؤال بالتفصيل.</T>
+            <View style={{ alignItems: 'flex-end', paddingTop: 8 }}><Btn title="فعّل مخ هامش" small variant="ghost" onPress={() => router.push('/me')} /></View>
           </Dashed>
         ) : null}
 
@@ -221,8 +269,20 @@ export default function Ask() {
             </View>
           ) : (
             <View key={m.id}>
-              <MNote top={4}>{'هامش\n✍'}</MNote>
-              <Markdown c="inkBlue">{m.content}</Markdown>
+              <MNote top={4}>{m.src === 'wiki' ? 'الموسوعة\n📚' : 'هامش\n✍'}</MNote>
+              {m.src === 'wiki' ? <T v="tiny" c="pencil" style={{ marginBottom: 4 }}>📚 من موسوعة هامش — بترد على طول من غير نت</T> : null}
+              <Markdown c={m.src === 'wiki' ? 'ink' : 'inkBlue'}>{m.content}</Markdown>
+              {m.src === 'wiki' && m.ids?.length ? (
+                <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, paddingBottom: 6 }}>
+                  {m.ids.slice(0, 4).map((id) => <WikiChip key={id} id={id} />)}
+                </View>
+              ) : null}
+              {m.wiki?.length ? (
+                <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, paddingBottom: 6 }}>
+                  <T v="tiny" c="pencil">📚 في الموسوعة:</T>
+                  {m.wiki.map((id) => <WikiChip key={id} id={id} />)}
+                </View>
+              ) : null}
               {m.snap ? <SnapExtras m={m} /> : null}
               <View style={{ flexDirection: 'row-reverse', gap: 20 }}>
                 <Pressable accessibilityRole="button" hitSlop={8} onPress={() => toCard(i)} style={{ flexDirection: 'row-reverse', gap: 4, alignItems: 'center', minHeight: 32 }}>
@@ -242,7 +302,7 @@ export default function Ask() {
           {streaming ? (
             <View accessibilityLiveRegion="polite">
               <MNote top={4}>{'هامش\n✍'}</MNote>
-              {live ? <Markdown c="inkBlue" sel={false}>{`${live} ▌`}</Markdown> : <T v="note" c="inkBlue">{reading ? 'هامش بيقرا الصورة ويدوّر على مراجع… 🔎' : 'هامش بيكتب… ✍️'}</T>}
+              {live ? <Markdown c="inkBlue" sel={false}>{`${live} ▌`}</Markdown> : <T v="note" c="inkBlue">{reading ? 'هامش بيقرا الصورة ويدوّر على مراجع… 🔎' : slow ? 'هامش لسه بيكتب الرد الكامل… ✍️' : 'هامش بيكتب… ✍️'}</T>}
             </View>
           ) : null}
         </View>

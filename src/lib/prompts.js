@@ -8,7 +8,7 @@ export function system() {
   const mem = me.memory.length ? `- ${me.memory.slice(0, 12).map((m) => m.note).join('\n- ')}` : '(لسه مفيش)';
   const level = LEVELS[profile.level] || 'متوسط';
   const field = FIELDS[profile.field] || profile.field;
-  return `${PERSONA}\n\nاللي بتكلمه:\n- الاسم: ${profile.name}\n- المجال: ${field}\n- المستوى: ${level} (${profile.level}/5)\n- الستاك: ${profile.stack.join(', ')}\n- الهدف: "${profile.goal}"\n- وقته اليومي: ${profile.dailyMinutes} دقيقة\n\nذكرياتك عنه:\n${mem}\n\nالنهارده: ${arDate()} (${dayKey()})`;
+  return `${PERSONA}\n- المصطلحات التقنية المهمة اللي ممكن القارئ يسأل عن معناها حطها بين **نجمتين** (من ٢ لـ ٦ في الرد)، ومتعملش bold لجمل عادية.\n\nاللي بتكلمه:\n- الاسم: ${profile.name}\n- المجال: ${field}\n- المستوى: ${level} (${profile.level}/5)\n- الستاك: ${profile.stack.join(', ')}\n- الهدف: "${profile.goal}"\n- وقته اليومي: ${profile.dailyMinutes} دقيقة\n\nذكرياتك عنه:\n${mem}\n\nالنهارده: ${arDate()} (${dayKey()})`;
 }
 
 export function dailyPage({ news, lastLesson, weakCards, recentConcepts, level }) {

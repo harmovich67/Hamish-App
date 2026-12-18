@@ -21,19 +21,59 @@ export function inlineParts(text, mark) {
   return out;
 }
 
-/** بيقسّم الأجزاء لكلمات ومسافات: [{ t, k, u, w }] — w = رقم الكلمة (-1 للمسافات) */
-export function tokenize(parts) {
+/**
+ * بيعلّم المصطلحات جوه الأجزاء: plain ← بيتقسم لـ term، و bold/code اللي هو مصطلح ← term.
+ * bold قصير مش في الموسوعة ← ask (تضغط عليه يسأل هامش). كل مصطلح بيتعلّم أول مرة بس في الفقرة.
+ */
+export function withTerms(parts, { find, idFor }) {
+  const seen = new Set();
   const out = [];
-  let w = 0;
-  for (const part of parts) {
-    for (const piece of part.t.split(/(\s+)/)) {
-      if (piece === '') continue;
-      const space = /^\s+$/.test(piece);
-      out.push({ t: piece, k: part.k, u: part.u, w: space ? -1 : w++ });
+  for (const p of parts) {
+    if (p.k === 'bold' || p.k === 'code') {
+      const id = idFor(p.t.trim());
+      if (id && !seen.has(id)) { seen.add(id); out.push({ ...p, term: id }); continue; }
+      if (!id && p.k === 'bold' && p.t.trim().split(/\s+/).length <= 4 && p.t.trim().length >= 2) { out.push({ ...p, ask: p.t.trim() }); continue; }
+      out.push(p);
+      continue;
     }
+    if (p.k !== 'plain') { out.push(p); continue; }
+    let at = 0;
+    for (const m of find(p.t)) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id);
+      if (m.start > at) out.push({ k: 'plain', t: p.t.slice(at, m.start) });
+      out.push({ k: 'term', t: p.t.slice(m.start, m.end), term: m.id });
+      at = m.end;
+    }
+    if (at < p.t.length) out.push({ k: 'plain', t: p.t.slice(at) });
   }
   return out;
 }
+
+/** مفتاح ثابت للفقرة (عشان التظليل يرجع لنفس الفقرة) */
+export function paraKey(text) {
+  let h = 5381;
+  const s = String(text);
+  for (let i = 0; i < s.length; i += 1) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return `p${(h >>> 0).toString(36)}${s.length.toString(36)}`;
+}
+
+/** بيقسّم الأجزاء لكلمات ومسافات: [{ t, k, u, term, ask, w, p }] — w = رقم الكلمة (-1 للمسافات)، p = رقم الجزء */
+export function tokenize(parts) {
+  const out = [];
+  let w = 0;
+  parts.forEach((part, pi) => {
+    for (const piece of part.t.split(/(\s+)/)) {
+      if (piece === '') continue;
+      const space = /^\s+$/.test(piece);
+      out.push({ t: piece, k: part.k, u: part.u, term: part.term, ask: part.ask, w: space ? -1 : w++, p: pi });
+    }
+  });
+  return out;
+}
+
+/** التظليلات اللي بتلمس الكلمة w */
+export const hlAt = (list, w) => (list || []).find((h) => w >= h.from && w <= h.to) || null;
 
 export const wordCount = (tokens) => tokens.reduce((n, t) => (t.w >= 0 ? n + 1 : n), 0);
 

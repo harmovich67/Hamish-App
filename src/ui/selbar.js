@@ -1,4 +1,4 @@
-// شريط التحديد (زي الموقع): نسخ · اسأل هامش · كارت · وسّع · ✕ — بيظهر تحت لما تحدد نص في أي فقرة.
+// شريط التحديد (زي الموقع): اسأل هامش · ظلّل بالألوان · نسخ · كارت · وسّع · ✕ — بيظهر تحت لما تحدد نص في أي فقرة.
 import * as Clipboard from 'expo-clipboard';
 import { router, usePathname } from 'expo-router';
 import { useEffect, useRef } from 'react';
@@ -7,6 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { askNewCard, toast } from '../lib/events';
 import { haptic, sfx } from '../lib/fx';
 import { clearSel, getSel, useSel } from '../lib/selbus';
+import { addHighlight, HL_COLORS, HL_NAMES, removeHighlight } from '../lib/highlights';
+import { openTerm } from '../lib/termbus';
+import { termIdFor } from '../lib/wiki';
 import { useTheme } from '../theme/theme';
 import { F, TAB_H } from '../theme/tokens';
 import { Icon } from './icons';
@@ -41,6 +44,7 @@ export function SelectionHost() {
   const active = useSel((s) => s.id !== null);
   const text = useSel((s) => s.text);
   const canExpand = useSel((s) => s.canExpand);
+  const hlId = useSel((s) => s.hlId);
   const slide = useRef(new Animated.Value(0)).current;
 
   useEffect(() => { clearSel(); }, [path]);
@@ -63,6 +67,22 @@ export function SelectionHost() {
     if (path === '/ask') router.setParams(params);
     else router.push({ pathname: '/ask', params });
   };
+  const paint = (color) => {
+    const cur = getSel();
+    if (!cur.key) return;
+    addHighlight({ key: cur.key, from: cur.from, to: cur.to, color, text: cur.text, path: cur.path || path });
+    haptic('success');
+    sfx('pencil');
+    toast('اتظلل ✓ — هتلاقيه في الموسوعة ← تظليلاتي');
+    done();
+  };
+  const unpaint = () => {
+    const cur = getSel();
+    if (cur.key && cur.hlId) removeHighlight(cur.key, cur.hlId);
+    haptic('tap');
+    done();
+  };
+  const termId = termIdFor(text);
   const card = () => {
     const value = getSel().text;
     done();
@@ -94,8 +114,17 @@ export function SelectionHost() {
             <Icon name="close" size={15} color={t.redPen} />
           </Pressable>
         </View>
-        <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6, paddingTop: 4, alignItems: 'center' }}>
+        <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, paddingTop: 6 }}>
+          <T v="tiny" style={{ fontFamily: F.handBold, fontSize: 14 }}>🖍 ظلّل:</T>
+          {HL_COLORS.map((c) => (
+            <Pressable key={c} accessibilityRole="button" accessibilityLabel={`ظلّل ${HL_NAMES[c]}`} hitSlop={6} onPress={() => paint(c)}
+              style={({ pressed }) => ({ width: 32, height: 32, borderRadius: 16, backgroundColor: t[c], borderWidth: 1.5, borderColor: t.ink, opacity: pressed ? 0.6 : 1 })} />
+          ))}
+          {hlId ? <Action label="شيل التظليل" onPress={unpaint} danger /> : null}
+        </View>
+        <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6, paddingTop: 6, alignItems: 'center' }}>
           <Action icon="send" label="اسأل هامش" onPress={ask} primary />
+          {termId ? <Action label="📚 معناها" onPress={() => { done(); openTerm(termId); }} /> : null}
           <Action icon="copy" label="انسخ" onPress={copy} />
           <Action icon="cards" label="كارت" onPress={card} />
           {canExpand ? <Action label="وسّع" onPress={() => getSel().expand?.()} /> : null}

@@ -14,6 +14,7 @@ import { F } from '../theme/tokens';
 import { Dashed, GridPaper } from '../ui/cards';
 import { CodeLine, copyText, tokenize } from '../ui/code';
 import { Writing } from '../ui/extras';
+import { WikiWhileWaiting } from '../ui/termsheet';
 import { HuntPanel } from '../ui/hunt';
 import { Page } from '../ui/paper';
 import { Back } from '../ui/nav';
@@ -186,7 +187,10 @@ export default function CodeReview() {
       ) : null}
 
       {mode === 'hunt' && !open && !busy ? null : busy ? (
-        <Writing label="هامش ماسك القلم الأحمر وبيقرا كودك" />
+        <View>
+          <Writing label="هامش ماسك القلم الأحمر وبيقرا كودك" />
+          <WikiWhileWaiting busy={busy} text={`${lang} ${code.slice(0, 1500)}`} />
+        </View>
       ) : open ? (
         <Result key={open.id} review={open} onBack={() => { setOpenId(null); setCode(''); }} />
       ) : (

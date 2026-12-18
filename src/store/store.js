@@ -23,7 +23,8 @@ export const defaults = () => ({
   scratch: { drawings: {}, reviews: [] },
   hunts: { list: [] },
   remind: { list: [] },
-  ai: { models: { pro: 'gemini-3.6-flash', lite: 'gemini-3.5-flash-lite' }, auto: true, available: [], availableAt: 0, usage: {}, cool: {}, creditsUntil: {}, hasKey2: false, active: null, lastFail: null },
+  wiki: { learned: {}, hl: {}, recent: [] },
+  ai: { models: { pro: 'gemini-3.5-flash-lite', lite: 'gemini-3.5-flash-lite' }, auto: true, available: [], availableAt: 0, usage: {}, cool: {}, creditsUntil: {}, hasKey2: false, active: null, lastFail: null },
 });
 
 let state = defaults();
