@@ -351,32 +351,31 @@ function Brain() {
         <View style={{ paddingTop: 10 }}>
           {(() => {
             const cleanModels = filterCleanModels(ai.available || []);
+            const choices = cleanModels.length ? cleanModels : ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
             const currentModel = activeModelLabel();
             return (
               <>
-                <T v="small">الموديل الشغال: <T v="code" ltr>{currentModel}</T>{ai.auto !== false ? ' (تلقائي — الأثبت)' : ' (مختار يدوياً)'}</T>
-                {cleanModels.length > 1 ? (
-                  <View style={{ paddingTop: 6, paddingBottom: 4 }}>
-                    <T v="tiny" c="pencil" style={{ paddingBottom: 4 }}>اختيار الموديل (المضمون بس):</T>
-                    <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 }}>
+                <T v="small">الموديل الشغال: <T v="code" ltr>{currentModel}</T>{ai.auto !== false ? ' (تلقائي — الأولوية لـ 3.5-flash-lite)' : ' (مثبّت يدوياً)'}</T>
+                <View style={{ paddingTop: 6, paddingBottom: 4 }}>
+                  <T v="tiny" c="pencil" style={{ paddingBottom: 4 }}>اختيار الموديل (المضمون بس):</T>
+                  <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8 }}>
+                    <Sticker
+                      label="تلقائي (3.5-flash-lite)"
+                      tone="hlGreen"
+                      selected={ai.auto !== false}
+                      onPress={() => { update('ai', { auto: true, models: { pro: 'gemini-3.5-flash-lite', lite: 'gemini-3.5-flash-lite' }, cool: {}, lastFail: null }); toast('الأولوية الآن على gemini-3.5-flash-lite ✓'); }}
+                    />
+                    {choices.slice(0, 4).map((m) => (
                       <Sticker
-                        label="تلقائي (الأثبت)"
-                        tone="hlGreen"
-                        selected={ai.auto !== false}
-                        onPress={() => { update('ai', { auto: true, cool: {}, lastFail: null }); toast('رجّعنا للاختيار التلقائي المضمون ✓'); }}
+                        key={m}
+                        label={m.replace(/^gemini-/, '')}
+                        tone="hlBlue"
+                        selected={ai.auto === false && ai.models?.pro === m}
+                        onPress={() => { update('ai', { auto: false, models: { pro: m, lite: m }, cool: {}, lastFail: null }); toast(`ثبتنا الموديل على ${m} ✓`); }}
                       />
-                      {cleanModels.slice(0, 4).map((m) => (
-                        <Sticker
-                          key={m}
-                          label={m.replace(/^gemini-/, '')}
-                          tone="hlBlue"
-                          selected={ai.auto === false && ai.models?.pro === m}
-                          onPress={() => { update('ai', { auto: false, models: { pro: m, lite: m }, cool: {}, lastFail: null }); toast(`ثبتنا الموديل على ${m} ✓`); }}
-                        />
-                      ))}
-                    </View>
+                    ))}
                   </View>
-                ) : null}
+                </View>
               </>
             );
           })()}

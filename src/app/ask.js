@@ -141,6 +141,7 @@ export default function Ask() {
   // صوّر لهامش: الصورة المتظبطة + السؤال ← شرح + مراجع + سؤال الفيديو
   const sendSnap = async () => {
     if (!snap?.out || snap.busy || streaming) return;
+    if (!snap.out.base64) return toast('الصورة لسه مجهزتش — اختارها تاني.', 'error');
     if (!hasKey) return toast('حط مفتاح Gemini من صفحة «أنا» عشان هامش يرد.', 'error');
     haptic('light');
     sfx('pencil');
@@ -158,7 +159,7 @@ export default function Ask() {
     try {
       const r = await askAboutImages({
         question: q, mode: MODES[mode][0], enhanced: used.mode !== 'orig', signal: abort.current.signal,
-        images: [{ mime: used.out.mime || 'image/png', data: used.out.base64 }],
+        images: [{ mime: used.out.mime || 'image/jpeg', data: used.out.base64 }],
       });
       const body = r.answer || 'مقدرتش أقرا الصورة دي — صوّرها تاني بإضاءة أحسن.';
       update('chat', (c) => ({

@@ -6,12 +6,13 @@ import { decode as decodePng, encode as encodePng } from 'fast-png';
 import { Platform } from 'react-native';
 
 export const MAX_SIDE = 1280;
+const ENHANCE_MAX_SIDE = 1024;
 
 export const SCAN_MODES = {
+  orig: { label: 'الأصلية', emoji: '🖼️', hint: 'سريعة ومناسبة للصور والكود والشاشات' },
   scan: { label: 'مستند', emoji: '📄', hint: 'خلفية بيضا نضيفة وحروف واضحة' },
   ink: { label: 'حبر قوي', emoji: '🖋️', hint: 'أبيض وأسود حاد — للكتابة بالقلم والورق الباهت' },
   color: { label: 'ملوّن', emoji: '🎨', hint: 'بيحافظ على الألوان (كود، رسومات)' },
-  orig: { label: 'الأصلية', emoji: '🖼️', hint: 'من غير أي تعديل' },
 };
 
 const clamp = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
@@ -262,39 +263,78 @@ async function nextTick() {
   await new Promise((r) => setTimeout(r, 0));
 }
 
-/** يجهّز الصورة: يظبط اتجاهها (EXIF) ويصغّرها ويرجّع PNG base64 + uri */
-export async function loadImage(uri, { rotate = 0 } = {}) {
-  const ctx = ImageManipulator.manipulate(uri, { maxWidth: MAX_SIDE * 2, maxHeight: MAX_SIDE * 2 });
+const stripDataPrefix = (b64) => String(b64 || '').replace(/^data:[^,]*,/, '').trim();
+
+/** يجهّز الصورة بسرعة كـ JPEG خفيف (ممتاز للرفع لـ Gemini بدون تجميد أو حجم ضخم) */
+export async function loadImage(uri, { rotate = 0, fallbackBase64 = '', fallbackMime = 'image/jpeg' } = {}) {
+  try {
+    const ctx = ImageManipulator.manipulate(uri, { maxWidth: MAX_SIDE, maxHeight: MAX_SIDE });
+    if (rotate) ctx.rotate(rotate);
+    let ref = await ctx.renderAsync();
+    if (Math.max(ref.width, ref.height) > MAX_SIDE) {
+      const ctx2 = ImageManipulator.manipulate(ref);
+      ctx2.resize(ref.width >= ref.height ? { width: MAX_SIDE } : { height: MAX_SIDE });
+      ref = await ctx2.renderAsync();
+    }
+    const saved = await ref.saveAsync({ format: SaveFormat.JPEG, compress: 0.82, base64: true });
+    if (saved?.base64) {
+      return { uri: saved.uri, base64: stripDataPrefix(saved.base64), mime: 'image/jpeg', width: saved.width, height: saved.height };
+    }
+  } catch (e) {
+    console.warn('loadImage manipulate failed, using fallback:', e?.message);
+  }
+  const cleanFallback = stripDataPrefix(fallbackBase64);
+  if (cleanFallback) {
+    return { uri, base64: cleanFallback, mime: fallbackMime || 'image/jpeg', width: 0, height: 0 };
+  }
+  // آخر حل على الموبايل: نقرأ الملف مباشرة كـ base64
+  if (Platform.OS !== 'web') {
+    const f = new File(uri);
+    const b64 = stripDataPrefix(await f.base64());
+    if (b64) return { uri, base64: b64, mime: fallbackMime || 'image/jpeg', width: 0, height: 0 };
+  }
+  throw new Error('مقدرتش أقرأ الصورة');
+}
+
+async function loadPngBytes(uri, rotate = 0) {
+  const ctx = ImageManipulator.manipulate(uri, { maxWidth: ENHANCE_MAX_SIDE, maxHeight: ENHANCE_MAX_SIDE });
   if (rotate) ctx.rotate(rotate);
   let ref = await ctx.renderAsync();
-  if (Math.max(ref.width, ref.height) > MAX_SIDE) {
+  if (Math.max(ref.width, ref.height) > ENHANCE_MAX_SIDE) {
     const ctx2 = ImageManipulator.manipulate(ref);
-    ctx2.resize(ref.width >= ref.height ? { width: MAX_SIDE } : { height: MAX_SIDE });
+    ctx2.resize(ref.width >= ref.height ? { width: ENHANCE_MAX_SIDE } : { height: ENHANCE_MAX_SIDE });
     ref = await ctx2.renderAsync();
   }
   const saved = await ref.saveAsync({ format: SaveFormat.PNG, base64: true });
-  return { uri: saved.uri, base64: saved.base64, width: saved.width, height: saved.height };
+  return base64ToBytes(saved.base64);
 }
 
 async function writeCache(bytes, name) {
-  if (Platform.OS === 'web') return `data:image/png;base64,${bytesToBase64(bytes)}`;
-  const file = new File(Paths.cache, name);
-  try { if (file.exists) file.delete(); } catch { /* ignore */ }
-  file.create();
-  await file.write(bytes);
-  return file.uri;
+  const dataUri = `data:image/png;base64,${bytesToBase64(bytes)}`;
+  if (Platform.OS === 'web') return dataUri;
+  try {
+    const file = new File(Paths.cache, name);
+    try { if (file.exists) file.delete(); } catch { /* ignore */ }
+    file.create();
+    file.write(bytes);
+    return file.uri;
+  } catch {
+    return dataUri;
+  }
 }
 
 /** يطبّق وضع التحسين على صورة محمّلة. بيرجّع { uri, base64, mime, width, height, mode, ms } */
-export async function enhanceImage(base, mode = 'scan') {
+export async function enhanceImage(base, mode = 'orig') {
   const t0 = Date.now();
   if (mode === 'orig' || !SCAN_MODES[mode]) {
-    return { uri: base.uri, base64: base.base64, mime: 'image/png', width: base.width, height: base.height, mode: 'orig', ms: 0 };
+    return { uri: base.uri, base64: base.base64, mime: base.mime || 'image/jpeg', width: base.width, height: base.height, mode: 'orig', ms: 0 };
   }
-  if (!last || last.key !== base.uri) {
+  const cacheKey = base.uri;
+  if (!last || last.key !== cacheKey) {
     await nextTick();
-    const png = decodePng(base64ToBytes(base.base64));
-    last = { key: base.uri, png };
+    const pngBytes = await loadPngBytes(base.uri, 0);
+    const png = decodePng(pngBytes);
+    last = { key: cacheKey, png };
   }
   const { png } = last;
   await nextTick();

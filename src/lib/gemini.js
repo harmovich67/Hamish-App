@@ -1,6 +1,7 @@
-// Client ثابت ومستقر لـ Gemini REST — موديلات مختارة ومضمونة بس (بدون موديلات تجريبية أو ملهاش لزمة).
-// بيكتشف الموديلات النضيفة المتاحة لمفتاحك، بيجرّب retry سريع على الأعطال اللحظية،
-// وبيقلب بسلاسة على البديل المضمون أو المفتاح الاحتياطي لو فيه ضغط أو كوتة.
+// Client ثابت ومستقر لـ Gemini REST — الأساسي: gemini-3.5-flash-lite (الأسرع والأعلى في الكوتة المجانية).
+// - بيفلتر الموديلات المضمونة بس (بدون أي موديلات تجريبية أو ملهاش لزمة).
+// - بينظّم الطلبات بفاصل خفيف + يعيد المحاولة تلقائياً عند 429 اللحظي أو تعثّر بحث الويب،
+//   وعشان كده مبيفصلش ولا يطلّع رسالة "وصلت لحد الاستخدام" على الفاضي.
 import { fetch } from 'expo/fetch';
 import { getState, update } from '../store/store';
 import { classify, coolSeconds, messageFor, moreImportant, reasonShort } from './aierr';
@@ -10,25 +11,24 @@ import { getKey, getKeys } from './key';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
-/** الموديلات المضمونة بس (سريعة ومستقرة للشات والـ JSON والصور) */
+/** الموديل الأساسي: gemini-3.5-flash-lite + بدائل مضمونة قليلة لو فعلاً فيه كوتة أو عطل */
+export const MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_MODELS = { pro: MODEL, lite: MODEL };
 export const CURATED_PRO = [
+  'gemini-3.5-flash-lite',
+  'gemini-2.5-flash-lite',
   'gemini-2.5-flash',
   'gemini-3.6-flash',
   'gemini-3.8-flash',
-  'gemini-3.5-flash-lite',
-  'gemini-2.5-flash-lite',
   'gemini-2.0-flash',
 ];
 export const CURATED_LITE = [
-  'gemini-2.5-flash-lite',
   'gemini-3.5-flash-lite',
+  'gemini-2.5-flash-lite',
   'gemini-2.5-flash',
   'gemini-3.6-flash',
-  'gemini-3.8-flash',
   'gemini-2.0-flash',
 ];
-export const MODEL = 'gemini-2.5-flash';
-export const DEFAULT_MODELS = { pro: 'gemini-2.5-flash', lite: 'gemini-2.5-flash-lite' };
 
 const CURATED_SET = new Set([...CURATED_PRO, ...CURATED_LITE]);
 const SKIP_MODEL = /embedding|tts|image|imagen|veo|live|audio|robotics|computer-use|aqa|learnlm|gemma|nano|banana|vision|deep-research|exp|thinking|customtools|dialog|native-audio|preview|-\d{3}$|-latest$|^gemini-1\./i;
@@ -39,12 +39,20 @@ export const SLOW_MS = 5500;
 const CREDITS_PAUSE = 5 * 60000;
 const MODELS_TTL = 24 * 3600000;
 const MAX_CHAIN = 3;
+const MIN_GAP_MS = 1200; // فاصل بسيط بين الطلبات المتتالية على نفس المفتاح عشان منضربش RPM
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const version = (name) => parseFloat(/gemini-(\d+(?:\.\d+)?)/.exec(name)?.[1] || '0');
 const isLite = (n) => /flash-lite/.test(n);
-const isFlash = (n) => /flash/.test(n) && !isLite(n);
 const isGemini3Plus = (n) => version(n) >= 3;
+
+/** يستخرج ثواني الانتظار المطلوبة من رسالة خطأ 429 لو جوجل بعتتها */
+function retryDelayMs(e) {
+  const blob = `${e?.raw || ''} ${JSON.stringify(e?.details || [])}`;
+  const m = /retry in ([\d.]+)s/i.exec(blob) || /"retryDelay":"([\d.]+)s"/.exec(blob);
+  if (!m) return 3500;
+  return Math.ceil(Number(m[1]) * 1000) + 500;
+}
 
 /** يصفّي قايمة الموديلات ويسيب المضمون والشغال بس — مفيش موديلات تجريبية أو ملهاش لزمة */
 export function filterCleanModels(names = []) {
@@ -69,15 +77,14 @@ export function filterCleanModels(names = []) {
 export function pickDefaults(available = []) {
   const clean = filterCleanModels(available);
   if (!clean.length) return { ...DEFAULT_MODELS };
-  const pro = CURATED_PRO.find((m) => clean.includes(m)) || clean.find(isFlash) || clean[0];
-  const lite = CURATED_LITE.find((m) => clean.includes(m)) || clean.find(isLite) || pro;
-  return { pro, lite };
+  const primary = CURATED_PRO.find((m) => clean.includes(m)) || clean.find(isLite) || clean[0];
+  return { pro: primary, lite: primary };
 }
 
 export function activeModelLabel() {
   const ai = getState().ai;
+  if (ai.auto === false && ai.models?.pro) return ai.models.pro;
   if (ai.active?.model) return ai.active.model;
-  if (!ai.auto && ai.models?.pro) return ai.models.pro;
   return pickDefaults(ai.available).pro;
 }
 
@@ -98,9 +105,22 @@ function fromHttp(status, msg, details) {
   return err;
 }
 
-async function request(url, init, timeout = 90000, signal, slot = 0) {
+// تنظيم بسيط للطلبات على نفس المفتاح عشان مكالمتين ورا بعض ميضربوش 429 RPM
+const lastCallAt = new Map();
+async function paceSlot(slot, signal) {
+  const prev = lastCallAt.get(slot) || 0;
+  const wait = MIN_GAP_MS - (Date.now() - prev);
+  if (wait > 0) {
+    await sleep(wait);
+    if (signal?.aborted) throw new AiError('اتلغى الطلب', 0, 'network');
+  }
+  lastCallAt.set(slot, Date.now());
+}
+
+async function request(url, init, timeout = 90000, signal, slot = 0, skipPace = false) {
   const key = await getKey(slot);
   if (!key) throw new AiError(messageFor('nokey'), -1, 'nokey');
+  if (!skipPace) await paceSlot(slot, signal);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   const onAbort = () => ctrl.abort();
@@ -144,11 +164,11 @@ const partsText = (parts = []) => parts.filter((p) => !p.thought).map((p) => p.t
 
 function body(model, contents, opts, minimal = false) {
   const gen = { maxOutputTokens: opts.max ?? 8192 };
-  // Gemini 3.5+ بيرفض أو يتجاهل temperature أحياناً — نبعتها لـ 2.x بس وفي الوضع غير المختصر
+  // Gemini 3.5+ مبيقبلش أو بيتجاهل temperature — نبعتها لـ 2.x بس
   if (!minimal && !isGemini3Plus(model) && opts.temperature != null) {
     gen.temperature = opts.temperature;
   }
-  // في 2.5-flash بس نوقف التفكير في الطلبات البسيطة عشان السرعة (بدون ما نكسر schema/search)
+  // في 2.5-flash بس نوقف التفكير في الطلبات البسيطة عشان السرعة
   if (!minimal && !opts.search && !opts.schema && /^gemini-2\.5-flash$/.test(model)) {
     gen.thinkingConfig = { thinkingBudget: 0 };
   }
@@ -216,15 +236,24 @@ async function generate(model, contents, opts, slot) {
     return await generateOnce(model, contents, opts, slot, false);
   } catch (e) {
     if (opts.signal?.aborted) throw e;
-    // لو 400 بسبب thinkingConfig أو responseJsonSchema أو temperature → نجرب بنفس الموديل بـ payload نضيف
+    // لو 400 بسبب schema أو thinkingConfig أو temperature → نجرب بنفس الموديل بـ payload نضيف
     if (e.kind === 'unsupported' && !opts.search) {
       return generateOnce(model, contents, opts, slot, true);
     }
-    // لو السيرفر مضغوط لحظياً أو رد فاضي → إعادة محاولة سريعة مرة واحدة قبل التبديل
+    // لو السيرفر مضغوط لحظياً أو رد فاضي → إعادة محاولة سريعة مرة واحدة
     if (e.kind === 'busy' || e.kind === 'other') {
-      await sleep(1100);
+      await sleep(1200);
       if (opts.signal?.aborted) throw e;
       return generateOnce(model, contents, opts, slot, false);
+    }
+    // لو 429 RPM لحظي بمدة انتظار قصيرة (≤ 10 ثواني) → نستنى ونعيد على نفس الموديل بدل ما نفصل!
+    if (e.kind === 'quota' && !opts.search) {
+      const wait = retryDelayMs(e);
+      if (wait <= 10000) {
+        await sleep(wait);
+        if (opts.signal?.aborted) throw e;
+        return generateOnce(model, contents, opts, slot, false);
+      }
     }
     throw e;
   }
@@ -266,24 +295,31 @@ async function ensureModels() {
   await ensurePromise;
 }
 
-/** يرجّع لحد 3 موديلات مضمونة ونضيفة بس (مفيش موديلات عشوائية أو ملهاش لزمة) */
+/**
+ * يرجّع الموديل المختار أولاً (افتراضياً gemini-3.5-flash-lite).
+ * لو المستخدم مثبّت موديل بعينه → بيفضل عليه (مع بديل واحد بس في حالة nomodel/404 أو كوتة).
+ * لو تلقائي → gemini-3.5-flash-lite الأول + بديلين مضمونين بس (مفيش موديلات عشوائية).
+ */
 function chainFor(tier, slot) {
   const { models, auto, available = [] } = getState().ai;
   const clean = filterCleanModels(available);
   const curated = tier === 'lite' ? CURATED_LITE : CURATED_PRO;
-  const preferred = [];
-  if (!auto) {
-    const picked = tier === 'lite' ? (models?.lite || models?.pro) : (models?.pro || models?.lite);
-    if (picked && !SKIP_MODEL.test(picked)) preferred.push(picked);
+  const pinned = auto === false ? (models?.pro || models?.lite) : null;
+
+  if (pinned && !SKIP_MODEL.test(pinned)) {
+    const backups = (clean.length ? curated.filter((m) => clean.includes(m)) : curated).filter((m) => m !== pinned);
+    const list = [pinned, ...backups.slice(0, 1)];
+    const ready = list.filter((m) => !isCool(slot, m));
+    return ready.length ? ready : [pinned];
   }
-  const ordered = [...new Set([...preferred, ...curated, ...clean])];
+
+  const ordered = [...new Set([...curated, ...clean])];
   const valid = clean.length ? ordered.filter((m) => clean.includes(m)) : ordered;
   const base = (valid.length ? valid : curated).slice(0, MAX_CHAIN);
   const ready = base.filter((m) => !isCool(slot, m));
   if (ready.length) return ready;
-  // لو كلهم في استراحة قصيرة، نجرّب أقرب واحد استراحته هتخلص بدل ما نفصل تماماً
   const soonest = [...base].sort((a, b) => coolUntil(slot, a) - coolUntil(slot, b))[0];
-  return soonest ? [soonest] : [];
+  return soonest ? [soonest] : [MODEL];
 }
 
 /** بيشغّل onSlow مرة واحدة لو الرد مخلصش (أو مبدأش) في SLOW_MS */
@@ -372,22 +408,10 @@ async function aiJsonInner({ tier, prompt, schema, system, temperature, max, sea
         r = await generate(model, contents, { ...base, search: true }, slot);
         r.json = parseJson(r.text);
       } catch (e) {
-        if (['nokey', 'badkey', 'credits', 'quota', 'quota_day', 'nomodel', 'denied', 'network', 'timeout'].includes(e.kind)) throw e;
+        // لو المفتاح نفسه غلط أو مفيش نت نوقف؛ غير كده (حتى 429 بتاع Google Search Grounding!) نكمل بدون search
+        if (['nokey', 'badkey', 'credits', 'nomodel', 'denied', 'network', 'timeout'].includes(e.kind)) throw e;
       }
-      if (!r?.json) {
-        try {
-          const free = await generate(model, contents, { ...base, schema: null, search: true }, slot);
-          const convert = [{ role: 'user', parts: [{ text: `حوّل المحتوى ده لـ JSON مطابق للـ schema بالظبط. متضيفش معلومات من عندك.\n\n<content>\n${free.text}\n</content>` }] }];
-          const opts = { ...base, system: 'You convert text to strict JSON.', temperature: 0.2 };
-          r = await generate(model, convert, opts, slot);
-          r.json = parseJson(r.text);
-          r.sources = free.sources;
-          r.model = model;
-        } catch (e) {
-          if (['nokey', 'badkey', 'credits', 'quota', 'quota_day', 'nomodel', 'denied', 'network', 'timeout'].includes(e.kind)) throw e;
-        }
-      }
-      // لو بحث الويب نفسه تعثّر، نكمّل بدون بحث بدل ما نبوّظ الصفحة كلها
+      // لو بحث الويب تعثّر أو وصل لحد البحث المجاني، نكمّل فوراً بنفس الموديل بدون بحث بدل ما نضرب 429 على الفاضي!
       if (!r?.json) {
         r = await generate(model, contents, { ...base, search: false }, slot);
         r.json = parseJson(r.text);
@@ -401,7 +425,7 @@ async function aiJsonInner({ tier, prompt, schema, system, temperature, max, sea
   }, signal);
 }
 
-/** Streaming عبر SSE — ولو الـ stream فصل قبل ما يبدأ بيكمّل تلقائياً بـ generate العادي */
+/** Streaming عبر SSE — ولو الـ stream فصل أو ضرب 429 لحظي بيعيد ويكمّل بـ generate المستقر */
 export async function aiStream({ tier = 'pro', contents, system, temperature = 0.8, max = 4096, onText, signal, onSlow }) {
   let got = false;
   const slow = slowTimer(onSlow && (() => { if (!got) onSlow(); }));
@@ -415,13 +439,31 @@ async function streamInner({ tier, contents, system, temperature, max, onText, s
     let full = '';
     let meta;
     const opts = { system, temperature, max, signal, timeout: 120000 };
-    const { res, done } = await request(
-      `${BASE}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
-      { method: 'POST', body: body(model, contents, opts) },
-      120000,
-      signal,
-      slot,
-    );
+    let req;
+    try {
+      req = await request(
+        `${BASE}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
+        { method: 'POST', body: body(model, contents, opts) },
+        120000,
+        signal,
+        slot,
+      );
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      // لو 429 لحظي أو 400/500 على الـ stream → نستنى ونكمل بـ generate العادي (اللي فيه retry)
+      if (e.kind === 'quota' || e.kind === 'busy' || e.kind === 'unsupported') {
+        const wait = e.kind === 'quota' ? retryDelayMs(e) : 1200;
+        if (wait <= 10000) {
+          await sleep(wait);
+          if (signal?.aborted) throw e;
+          const r = await generate(model, contents, opts, slot);
+          onText?.(r.text);
+          return { text: r.text, model: r.model };
+        }
+      }
+      throw e;
+    }
+    const { res, done } = req;
     if (!res.body || typeof res.body.getReader !== 'function') {
       done();
       const r = await generate(model, contents, opts, slot);
@@ -455,8 +497,12 @@ async function streamInner({ tier, contents, system, temperature, max, onText, s
     } catch (e) {
       if (signal?.aborted) throw e;
       if (!full) {
-        if (e instanceof AiError && ['badkey', 'nokey', 'credits', 'quota', 'quota_day', 'nomodel', 'denied'].includes(e.kind)) throw e;
-        // لو الـ SSE قطع على الموبايل قبل أول حرف، نكمّل فوراً بالطلب العادي المستقر
+        if (e instanceof AiError && ['badkey', 'nokey', 'credits', 'quota_day', 'nomodel', 'denied'].includes(e.kind)) throw e;
+        if (e instanceof AiError && e.kind === 'quota') {
+          const wait = retryDelayMs(e);
+          if (wait > 10000) throw e;
+          await sleep(wait);
+        }
         const r = await generate(model, contents, opts, slot);
         onText?.(r.text);
         return { text: r.text, model: r.model };
@@ -476,7 +522,7 @@ async function streamInner({ tier, contents, system, temperature, max, onText, s
 
 /** يتأكد من المفتاح ويجيب الموديلات المضمونة والنضيفة بس المتاحة لمفتاحك */
 export async function checkKey(slot = 0) {
-  const { res, done } = await request(`${BASE}?pageSize=200`, { method: 'GET' }, 20000, undefined, (await getKey(slot)) ? slot : 0);
+  const { res, done } = await request(`${BASE}?pageSize=200`, { method: 'GET' }, 20000, undefined, (await getKey(slot)) ? slot : 0, true);
   let data;
   try { data = await res.json(); } finally { done(); }
   const raw = (data.models || [])
@@ -485,7 +531,7 @@ export async function checkKey(slot = 0) {
   const clean = filterCleanModels(raw);
   const picked = pickDefaults(clean);
   update('ai', (s) => {
-    const keepUser = !s.auto && s.models?.pro && clean.includes(s.models.pro);
+    const keepUser = s.auto === false && s.models?.pro && clean.includes(s.models.pro);
     return {
       ...s,
       available: clean,

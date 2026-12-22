@@ -47,14 +47,23 @@ export function buildVideos(sources, modelVideos) {
  * @param {{question: string, mode: string, images: {mime: string, data: string}[], enhanced: boolean}} p
  */
 export async function askAboutImages({ question, mode, images, enhanced = true, signal }) {
+  const cleanImages = (images || [])
+    .map((img) => ({
+      mime: img?.mime || 'image/jpeg',
+      data: String(img?.data || '').replace(/^data:[^,]*,/, '').trim(),
+    }))
+    .filter((img) => img.data.length > 0);
+  if (!cleanImages.length) throw new Error('الصورة مش جاهزة للرفع — اختارها تاني.');
+
   const r = await aiJson({
-    tier: 'pro',
+    tier: 'lite',
     system: P.system(),
-    prompt: P.snapAsk({ question, mode, count: images.length, enhanced }),
+    prompt: P.snapAsk({ question, mode, count: cleanImages.length, enhanced }),
     schema: SCHEMAS.snapAsk,
-    images,
-    search: true,
-    temperature: 0.5,
+    images: cleanImages,
+    search: false,
+    temperature: 0.4,
+    max: 4096,
     required: ['answer_md'],
     signal,
   });

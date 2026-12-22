@@ -2,7 +2,7 @@
 // وكمان إضافات رد الصورة: النص المقروء، المراجع، وسؤال "عاوز شرح فيديو؟".
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Linking, Modal, Pressable, View } from 'react-native';
+import { Image, Linking, Modal, Platform, Pressable, View } from 'react-native';
 import { toast } from '../lib/events';
 import { haptic } from '../lib/fx';
 import { SCAN_MODES, clearScanCache, enhanceImage, loadImage } from '../lib/scan';
@@ -23,14 +23,14 @@ export function useSnap() {
 
   useEffect(() => () => clearScanCache(), []);
 
-  const process = async (src, rotate, mode) => {
+  const process = async (src, rotate, mode, fallback = null) => {
     const id = ++token.current;
     setSnap((s) => ({ ...(s || {}), src, rotate, mode, busy: true }));
     try {
       const key = `${src}|${rotate}`;
       let base = cache.current?.key === key ? cache.current.base : null;
       if (!base) {
-        base = await loadImage(src, { rotate });
+        base = await loadImage(src, { rotate, fallbackBase64: fallback?.base64 || '', fallbackMime: fallback?.mime || 'image/jpeg' });
         cache.current = { key, base };
       }
       const out = await enhanceImage(base, mode);
@@ -39,15 +39,34 @@ export function useSnap() {
     } catch (e) {
       if (id !== token.current) return;
       console.warn('snap failed', e?.message);
-      toast('مقدرتش أظبط الصورة دي — جرّب صورة تانية.', 'error');
+      // لو التحسين فشل على صورة معينة نرجّع النسخة الأصلية بدل ما نضيع الصورة
+      if (mode !== 'orig' && cache.current?.base) {
+        const base = cache.current.base;
+        setSnap({ src, rotate, mode: 'orig', base, out: { uri: base.uri, base64: base.base64, mime: base.mime || 'image/jpeg', width: base.width, height: base.height, mode: 'orig', ms: 0 }, busy: false });
+        toast('سيبنا الصورة الأصلية عشان التحسين تقيل على الصورة دي.');
+        return;
+      }
+      toast('مقدرتش أجهّز الصورة دي — جرّب صورة تانية.', 'error');
       setSnap(null);
     }
   };
 
+  // استرجاع صورة الكاميرا لو أندرويد قفل الشاشة مؤقتاً أثناء التصوير
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    let alive = true;
+    ImagePicker.getPendingResultAsync?.().then((res) => {
+      if (!alive || !res || 'code' in res || res.canceled || !res.assets?.[0]?.uri) return;
+      const a = res.assets[0];
+      process(a.uri, 0, 'orig', { base64: a.base64, mime: a.mimeType });
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const pick = async (source) => {
     try {
       let res;
-      const opts = { mediaTypes: ['images'], allowsEditing: true, quality: 0.92 };
+      const opts = { mediaTypes: ['images'], allowsEditing: false, quality: 0.85, base64: true };
       if (source === 'camera') {
         const perm = await ImagePicker.requestCameraPermissionsAsync();
         if (!perm.granted) {
@@ -60,8 +79,9 @@ export function useSnap() {
         res = await ImagePicker.launchImageLibraryAsync(opts);
       }
       if (res.canceled || !res.assets?.[0]?.uri) return;
+      const asset = res.assets[0];
       haptic('light');
-      await process(res.assets[0].uri, 0, 'scan');
+      await process(asset.uri, 0, 'orig', { base64: asset.base64, mime: asset.mimeType });
     } catch (e) {
       console.warn('pick failed', e?.message);
       toast('الكاميرا/المعرض مفتحوش — جرّب تاني.', 'error');
