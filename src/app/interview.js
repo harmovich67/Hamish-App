@@ -20,6 +20,7 @@ import { CacheFlow } from '../ui/diagram';
 import { Writing } from '../ui/extras';
 import { Markdown } from '../ui/markdown';
 import { Page } from '../ui/paper';
+import { SText } from '../ui/seltext';
 import { Btn, InkTitle, MNote, Sticker } from '../ui/sketch';
 import { Field, Span, T } from '../ui/text';
 import { RedPill, ThreadCallout } from '../ui/thread';
@@ -30,6 +31,87 @@ const VIEW_TONE = { all: 'hlBlue', new: 'hlGreen', todo: 'hlPink', saved: 'hlPin
 const LANGS = [['ar', 'عربي'], ['both', 'AR + EN'], ['en', 'English']];
 const GRADES = [{ g: 0, label: 'نسيت', variant: 'red' }, { g: 3, label: 'صعب', variant: 'pink' }, { g: 4, label: 'تمام', variant: 'blue' }, { g: 5, label: 'سهل', variant: 'green' }];
 const dots = (l) => '●'.repeat(l) + '○'.repeat(3 - l);
+
+/** يقسّم فقرة الإجابة لخلاصة سريعة + نقاط واضحة بدون ما يكسر Markdown أو أرقام الإصدارات/الأكواد */
+function splitAnswer(src) {
+  const text = String(src || '').trim();
+  if (!text) return { rich: true, lead: '', points: [] };
+  if (/(^|\n)\s*(#{1,4}\s|[-*•]\s|\d+[.)]\s|```|>)/.test(text)) {
+    return { rich: true, lead: '', points: [] };
+  }
+  const sentences = [];
+  let start = 0;
+  let inCode = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '`') { inCode = !inCode; continue; }
+    if (inCode) continue;
+    if ((ch === '.' || ch === '؟' || ch === '!') && (i === text.length - 1 || /\s/.test(text[i + 1]))) {
+      const prev = text.slice(Math.max(0, i - 6), i);
+      const next = text.slice(i + 1).trimStart();
+      // تجاهل الاختصارات والنقط داخل الأرقام مثل 8.4 أو Node.js أو e.g.
+      if (ch === '.' && (/\d$/.test(prev) || /\b(?:e\.g|i\.e|vs|etc|Dr|Mr)$/i.test(prev))) continue;
+      if (i - start < 12 && next.length > 0) continue;
+      const piece = text.slice(start, i + 1).trim();
+      if (piece) sentences.push(piece);
+      start = i + 1;
+    }
+  }
+  const tail = text.slice(start).trim();
+  if (tail) sentences.push(tail);
+  if (sentences.length <= 1) return { rich: false, lead: text, points: [] };
+  return { rich: false, lead: sentences[0], points: sentences.slice(1) };
+}
+
+function AnswerBody({ text, ltr }) {
+  const t = useTheme();
+  const parsed = useMemo(() => splitAnswer(text), [text]);
+  if (parsed.rich) return <Markdown ltr={ltr}>{text}</Markdown>;
+  return (
+    <View style={{ gap: 10 }}>
+      <View
+        style={{
+          backgroundColor: t.dark ? 'rgba(232,197,71,0.14)' : '#FFF9DB',
+          borderRadius: 8,
+          paddingHorizontal: 12,
+          paddingVertical: 10,
+          borderRightWidth: ltr ? 0 : 3.5,
+          borderLeftWidth: ltr ? 3.5 : 0,
+          borderColor: t.cover4,
+        }}
+      >
+        <T v="tiny" c="cover4" ltr={ltr} style={{ fontFamily: F.handBold, fontSize: 12.5, lineHeight: 20, marginBottom: 2 }}>
+          {ltr ? '⚡ Core Answer' : '⚡ الخلاصة في جملة'}
+        </T>
+        <SText text={parsed.lead} v="body" c="ink" ltr={ltr} style={{ fontSize: 16, lineHeight: 30, fontFamily: F.sansMed }} />
+      </View>
+      {parsed.points.length ? (
+        <View style={{ gap: 8, paddingTop: 2 }}>
+          {parsed.points.map((pt, idx) => (
+            <View key={idx} style={{ flexDirection: ltr ? 'row' : 'row-reverse', alignItems: 'flex-start', gap: 9 }}>
+              <View
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 11,
+                  backgroundColor: t.dark ? 'rgba(95,211,141,0.18)' : '#D4F5DD',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginTop: 5,
+                }}
+              >
+                <T v="tiny" center c="greenPen" style={{ fontFamily: F.handBold, fontSize: 11.5, lineHeight: 16 }}>
+                  {ltr ? String(idx + 1) : arNum(idx + 1)}
+                </T>
+              </View>
+              <SText text={pt} v="body" c="ink" ltr={ltr} style={{ flex: 1, fontSize: 15.5, lineHeight: 29 }} />
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
 function Tile({ value, label, tone, onPress }) {
   const t = useTheme();
@@ -183,34 +265,159 @@ function Question({ q, n, lang, open, onToggle, inSession, onGraded, onLayoutY }
               {prog.attempts > 0 ? <T v="small" c="pencil" style={{ flex: 1 }}>آخر مرة: {prog.status === 'mastered' ? 'اتقنتها ✓' : 'لسه بتتعلمها'} · محاولات: {arNum(prog.attempts)}</T> : null}
             </View>
           ) : (
-            <View>
-              <View style={{ borderTopWidth: 1.5, borderStyle: 'dashed', borderColor: t.pencil, paddingTop: 10 }}>
-                {answer.trim() ? (
-                  <View style={{ backgroundColor: t.dark ? 'rgba(157,183,255,0.1)' : 'rgba(168,220,255,0.28)', borderRadius: 6, padding: 10, marginBottom: 10 }}>
-                    <T v="small" c="pencil">إجابتك:</T>
-                    <T v="note" c="inkBlue" style={{ fontSize: 15.5, lineHeight: 28 }}>{answer.trim()}</T>
+            <View style={{ gap: 12, paddingTop: 4 }}>
+              {answer.trim() ? (
+                <View
+                  style={{
+                    backgroundColor: t.dark ? 'rgba(157,183,255,0.1)' : '#EEF6FF',
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: t.dark ? 'rgba(157,183,255,0.3)' : '#B9D6FA',
+                    borderRightWidth: 4,
+                    borderRightColor: t.inkBlue,
+                    padding: 12,
+                  }}
+                >
+                  <T v="tiny" c="inkBlue" style={{ fontFamily: F.handBold, fontSize: 13.5, lineHeight: 22, marginBottom: 2 }}>✍️ إجابتك للمقارنة</T>
+                  <T v="note" c="ink" style={{ fontSize: 15.5, lineHeight: 28 }}>{answer.trim()}</T>
+                </View>
+              ) : null}
+
+              <View
+                style={{
+                  backgroundColor: t.dark ? 'rgba(95,211,141,0.08)' : '#F2FBF5',
+                  borderRadius: 12,
+                  borderWidth: 1.5,
+                  borderColor: t.dark ? 'rgba(95,211,141,0.34)' : '#9AD9B3',
+                  borderRightWidth: lang === 'en' ? 1.5 : 5,
+                  borderRightColor: lang === 'en' ? (t.dark ? 'rgba(95,211,141,0.34)' : '#9AD9B3') : t.greenPen,
+                  borderLeftWidth: lang === 'en' ? 5 : 1.5,
+                  borderLeftColor: lang === 'en' ? t.greenPen : (t.dark ? 'rgba(95,211,141,0.34)' : '#9AD9B3'),
+                  overflow: 'hidden',
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: 'row-reverse',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    paddingHorizontal: 14,
+                    paddingVertical: 9,
+                    backgroundColor: t.dark ? 'rgba(95,211,141,0.16)' : '#DCF5E6',
+                    borderBottomWidth: 1,
+                    borderBottomColor: t.dark ? 'rgba(95,211,141,0.28)' : '#B7E6C9',
+                  }}
+                >
+                  <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8, flexShrink: 1 }}>
+                    <T v="note" c="greenPen" style={{ fontFamily: F.handBold, fontSize: 16, lineHeight: 24 }}>✦ الإجابة النموذجية</T>
+                    <View style={{ backgroundColor: t.paperWhite, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1 }}>
+                      <T v="tiny" c="inkSoft" style={{ fontFamily: F.hand, fontSize: 11.5, lineHeight: 18 }}>
+                        {LEVEL_NAMES[q.level]?.[0] || 'متوسط'}
+                      </T>
+                    </View>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="انسخ الإجابة"
+                    hitSlop={6}
+                    onPress={() => copyText(lang === 'en' ? q.a_en : lang === 'both' ? `${q.a_ar}\n\n${q.a_en}` : q.a_ar, 'الإجابة اتنسخت ✓')}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 3,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: t.greenPen,
+                      backgroundColor: t.paperWhite,
+                    }}
+                  >
+                    <T v="tiny" c="greenPen" style={{ fontFamily: F.handBold, fontSize: 12, lineHeight: 18 }}>نسخ ⎘</T>
+                  </Pressable>
+                </View>
+
+                <View style={{ padding: 14, gap: 12 }}>
+                  {lang !== 'en' ? <AnswerBody text={q.a_ar} ltr={false} /> : null}
+
+                  {lang !== 'ar' ? (
+                    <View
+                      style={lang === 'both' ? {
+                        marginTop: 2,
+                        padding: 12,
+                        borderRadius: 10,
+                        backgroundColor: t.dark ? 'rgba(157,183,255,0.08)' : 'rgba(205,235,255,0.34)',
+                        borderLeftWidth: 3.5,
+                        borderLeftColor: t.inkBlue,
+                      } : undefined}
+                    >
+                      {lang === 'both' ? (
+                        <T v="tiny" c="inkBlue" ltr style={{ fontFamily: F.sansBold, fontSize: 12, lineHeight: 18, marginBottom: 6 }}>
+                          EN · English Interview Answer
+                        </T>
+                      ) : null}
+                      <AnswerBody text={q.a_en} ltr />
+                    </View>
+                  ) : null}
+
+                  {q.code ? (
+                    <View style={{ paddingTop: 2 }}>
+                      <T v="tiny" c="inkSoft" style={{ fontFamily: F.handBold, fontSize: 13, lineHeight: 20, marginBottom: 2 }}>💻 مثال عملي</T>
+                      <CodeBlock code={q.code} lang={q.code_lang || ''} />
+                    </View>
+                  ) : null}
+
+                  {(q.tags?.length || q.source_url || q.sources?.length || (q.source && q.source !== 'seed')) ? (
+                    <View style={{ borderTopWidth: 1, borderStyle: 'dashed', borderColor: t.dark ? 'rgba(95,211,141,0.28)' : '#B7E6C9', paddingTop: 10, gap: 6 }}>
+                      {q.tags?.length ? (
+                        <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                          <T v="tiny" c="pencil" style={{ fontFamily: F.hand, fontSize: 12.5 }}>🔑 مصطلحات مفتاحية:</T>
+                          {q.tags.map((tag) => (
+                            <View
+                              key={tag}
+                              style={{
+                                backgroundColor: t.dark ? 'rgba(110,180,255,0.2)' : '#E0F2FF',
+                                borderWidth: 1,
+                                borderColor: t.dark ? 'rgba(110,180,255,0.35)' : '#B3DCFA',
+                                borderRadius: 999,
+                                paddingHorizontal: 10,
+                                paddingVertical: 1,
+                              }}
+                            >
+                              <T v="tiny" c="inkBlue" ltr style={{ fontFamily: F.mono, fontSize: 11.5, lineHeight: 20 }}>{tag}</T>
+                            </View>
+                          ))}
+                        </View>
+                      ) : null}
+                      {q.source && q.source !== 'seed' ? (
+                        <T v="tiny" c="inkBlue" style={{ fontFamily: F.hand }}>✦ ولّده هامش من {q.source === 'feed' ? 'خبر/إصدار حقيقي' : 'بحث في الويب'} — راجع المصدر قبل الاعتماد.</T>
+                      ) : null}
+                      {q.source_url ? (
+                        <T v="small" c="inkBlue" style={{ textDecorationLine: 'underline' }} accessibilityRole="link" onPress={() => import('react-native').then(({ Linking }) => Linking.openURL(q.source_url))}>المصدر الرسمي ↗</T>
+                      ) : (q.sources || []).slice(0, 3).map((s) => (s.url ? <T key={s.url} v="small" c="inkBlue" style={{ textDecorationLine: 'underline' }} accessibilityRole="link" onPress={() => import('react-native').then(({ Linking }) => Linking.openURL(s.url))}>{s.title || 'مصدر'} ↗</T> : null))}
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+
+              <View
+                style={{
+                  backgroundColor: t.dark ? 'rgba(255,255,255,0.04)' : '#FAF4E6',
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderStyle: 'dashed',
+                  borderColor: t.rule,
+                  padding: 11,
+                }}
+              >
+                <T v="note" style={{ fontFamily: F.handBold, fontSize: 15, lineHeight: 24 }}>🎯 قيّم إجابتك بصراحة:</T>
+                <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, paddingTop: 8 }}>
+                  {GRADES.map((g) => <Btn key={g.g} title={g.label} variant={g.variant} small disabled={!!done} onPress={() => grade(g.g)} />)}
+                </View>
+                {done ? (
+                  <View style={{ marginTop: 8, backgroundColor: t.dark ? 'rgba(95,211,141,0.16)' : '#DCF5E6', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 }}>
+                    <T v="note" c="greenPen" accessibilityLiveRegion="polite" style={{ fontSize: 14.5, lineHeight: 24 }}>{done}</T>
                   </View>
                 ) : null}
-                {lang !== 'en' ? <Markdown>{q.a_ar}</Markdown> : null}
-                {lang !== 'ar' ? <Markdown ltr>{q.a_en}</Markdown> : null}
-                {q.code ? <CodeBlock code={q.code} lang={q.code_lang || ''} /> : null}
               </View>
-              <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 8 }}>
-                {q.source && q.source !== 'seed' ? <T v="tiny" c="inkBlue" style={{ fontFamily: F.hand }}>✦ ولّده هامش من {q.source === 'feed' ? 'خبر/إصدار حقيقي' : 'بحث في الويب'} — راجع المصدر قبل الاعتماد.</T> : null}
-                {q.source_url ? (
-                  <T v="small" c="inkBlue" style={{ textDecorationLine: 'underline' }} accessibilityRole="link" onPress={() => import('react-native').then(({ Linking }) => Linking.openURL(q.source_url))}>المصدر الرسمي ↗</T>
-                ) : (q.sources || []).slice(0, 3).map((s) => (s.url ? <T key={s.url} v="small" c="inkBlue" style={{ textDecorationLine: 'underline' }} accessibilityRole="link" onPress={() => import('react-native').then(({ Linking }) => Linking.openURL(s.url))}>{s.title || 'مصدر'} ↗</T> : null))}
-                {(q.tags || []).map((tag) => (
-                  <View key={tag} style={{ backgroundColor: t.dark ? 'rgba(110,180,255,0.2)' : '#CDEBFF', borderRadius: 4, paddingHorizontal: 8 }}>
-                    <T v="tiny" c="ink" ltr style={{ lineHeight: 22 }}>{tag}</T>
-                  </View>
-                ))}
-              </View>
-              <T v="note" style={{ paddingTop: 4 }}>قيّم نفسك بصراحة:</T>
-              <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 10, paddingVertical: 6 }}>
-                {GRADES.map((g) => <Btn key={g.g} title={g.label} variant={g.variant} small disabled={!!done} onPress={() => grade(g.g)} />)}
-              </View>
-              {done ? <T v="note" c="greenPen" accessibilityLiveRegion="polite">{done}</T> : null}
             </View>
           )}
           {revealed ? (

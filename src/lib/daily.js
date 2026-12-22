@@ -49,7 +49,10 @@ export function buildDaily({ force = false } = {}) {
     const existing = getState().daily.pages[today];
     const key = await getKey();
     // صفحة أوفلاين تتجدد أول ما المفتاح والنت يبقوا موجودين
-    if (existing && !force && !(existing.payload.offline && key && (existing.error === 'no_key' || Date.now() - existing.at > 5 * 60000))) return existing;
+    const canRetryOffline = existing?.payload?.offline && key && (
+      existing.error === 'no_key' || existing.errorKind === 'nokey' || existing.pending || !existing.at || Date.now() - existing.at > 60000
+    );
+    if (existing && !force && !canRetryOffline) return existing;
 
     if (Date.now() - getState().feeds.lastFetch > 3 * 3600000) {
       try { await refreshFeeds(); } catch { /* offline */ }

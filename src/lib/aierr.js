@@ -20,10 +20,10 @@ export function coolSeconds(kind, msg = '', details = []) {
   const m = /retry in ([\d.]+)s/i.exec(blob) || /"retryDelay":"([\d.]+)s"/.exec(blob);
   const hinted = m ? Math.ceil(Number(m[1])) + 2 : 0;
   switch (kind) {
-    case 'quota': return Math.min(Math.max(hinted || 60, 20), 3600);
-    case 'quota_day': return Math.max(hinted, 3 * 3600);
-    case 'busy': return 45;
-    case 'nomodel': case 'denied': return 24 * 3600;
+    case 'quota': return Math.min(Math.max(hinted || 30, 15), 60);
+    case 'quota_day': return Math.min(Math.max(hinted || 600, 300), 1800);
+    case 'busy': return 20;
+    case 'nomodel': case 'denied': return 3600;
     default: return 0;
   }
 }

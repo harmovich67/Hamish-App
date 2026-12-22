@@ -1,5 +1,5 @@
 // صفحة النهارده
-import { Redirect, router } from 'expo-router';
+import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, Linking, Pressable, View } from 'react-native';
 import { arDate, arNum, dayKey, dayOfYear, timeAgo } from '../lib/ar';
@@ -69,25 +69,44 @@ function WikiToday({ concept, day }) {
   );
 }
 
-function OfflineBanner({ page, busy, onRetry }) {
-  if (page.pending) {
+function OfflineBanner({ page, hasKey, busy, onRetry }) {
+  const t = useTheme();
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => { setDismissed(false); }, [page?.at, page?.errorKind]);
+
+  if (!hasKey) return null;
+  if (busy || page.pending) {
     return (
-      <Dashed color="inkBlue">
-        <T v="note" c="inkBlue" style={{ fontSize: 15.5, lineHeight: 29 }}>✍️ هامش لسه بيكتب صفحتك الكاملة — دي صفحة من الموسوعة لحد ما يخلص.</T>
+      <Dashed color="inkBlue" style={{ paddingVertical: 10 }}>
+        <T v="note" c="inkBlue" style={{ fontSize: 15, lineHeight: 26 }}>✍️ جاري تجهيز صفحتك المخصصة بالذكاء الاصطناعي…</T>
       </Dashed>
     );
   }
   const kind = page.errorKind || kindFromCode(page.errorCode ?? 0, page.error);
-  if (kind === 'nokey') return null;
+  if (kind === 'nokey' || !page.error || dismissed) return null;
+
+  const isKeyIssue = kind === 'badkey' || kind === 'denied';
+  const msg = isKeyIssue
+    ? 'مفتاح Gemini محتاج مراجعة — دي صفحة من الموسوعة لحد ما تظبطه.'
+    : kind === 'network' || kind === 'timeout'
+      ? 'مفيش اتصال بالنت دلوقتي — دي صفحة من الموسوعة لحد ما يرجع.'
+      : kind === 'credits' || kind === 'quota' || kind === 'quota_day'
+        ? 'وصلت لحد الاستخدام المؤقت للـ AI — دي صفحة من الموسوعة، وتقدر تحدّثها بعد شوية.'
+        : 'دي صفحة سريعة من الموسوعة — تقدر تحدّثها بالـ AI بضغطة واحدة.';
+
   return (
-    <Dashed>
-      <T v="note" c="redPen" style={{ fontSize: 15.5, lineHeight: 29 }}>هامش مشغول شوية دلوقتي — دي صفحة من الكشكول الاحتياطي لحد ما يرجع.</T>
-      {onRetry ? (
-        <View style={{ flexDirection: 'row-reverse', paddingTop: 8 }}>
-          <Btn title="جرّب تاني" icon="refresh" small variant="ghost" busy={busy} onPress={onRetry} />
-        </View>
-      ) : null}
-    </Dashed>
+    <View style={{ marginVertical: 10, padding: 12, borderRadius: 10, borderWidth: 1.5, borderStyle: 'dashed', borderColor: t.inkBlue, backgroundColor: t.dark ? 'rgba(157,183,255,0.08)' : 'rgba(168,220,255,0.22)' }}>
+      <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+        <T v="note" c="inkBlue" style={{ flex: 1, fontSize: 15, lineHeight: 26 }}>{msg}</T>
+        <Pressable accessibilityRole="button" accessibilityLabel="إخفاء" hitSlop={8} onPress={() => setDismissed(true)} style={{ paddingHorizontal: 6, paddingVertical: 2 }}>
+          <T v="small" c="pencil">✕</T>
+        </Pressable>
+      </View>
+      <View style={{ flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, paddingTop: 8 }}>
+        {onRetry ? <Btn title="حدّث بالـ AI" icon="refresh" small variant="ghost" busy={busy} onPress={onRetry} /> : null}
+        {isKeyIssue ? <Btn title="راجع المفتاح" icon="sparkle" small variant="primary" onPress={() => router.push('/me')} /> : null}
+      </View>
+    </View>
   );
 }
 
@@ -160,6 +179,7 @@ export default function Today() {
   const cards = useStore((s) => s.cards.list);
   const feeds = useStore((s) => s.feeds.items);
   const hasKey = useStore((s) => s.ai.hasKey);
+  const keyRev = useStore((s) => s.ai.keyRev || 0);
   useStore((s) => s.notebooks);
   useStore((s) => s.interview.progress);
   useStore((s) => s.journal);
@@ -171,15 +191,22 @@ export default function Today() {
     setBusy(true);
     try {
       const p = await buildDaily({ force });
-      if (force && p.payload.offline && p.error && p.error !== 'no_key') toast('هامش مشغول دلوقتي — جرّب بعد شوية.', 'error');
-    } catch {
-      toast('هامش مشغول دلوقتي — جرّب بعد شوية.', 'error');
+      if (force && p.payload.offline && p.error && p.error !== 'no_key') toast(p.error, 'error');
+    } catch (e) {
+      toast(e?.message || 'حصلت مشكلة في تحديث الصفحة — جرّب تاني.', 'error');
     } finally {
       setBusy(false);
     }
   }, []);
 
-  useEffect(() => { if (onboarded) build(false); }, [onboarded, day, hasKey, build]);
+  useEffect(() => { if (onboarded) build(false); }, [onboarded, day, hasKey, keyRev, build]);
+  useFocusEffect(useCallback(() => {
+    if (!onboarded || !hasKey) return;
+    const cur = getState().daily.pages[dayKey()];
+    if (cur?.payload?.offline && (cur.error === 'no_key' || cur.errorKind === 'nokey' || !cur.at)) {
+      build(false);
+    }
+  }, [onboarded, hasKey, build]));
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') setDay(dayKey()); });
     return () => sub.remove();
@@ -209,7 +236,7 @@ export default function Today() {
             <MNote top={16}>{`يوم\n${arNum(dayNo)}`}</MNote>
             <T v="h1">صفحة النهارده</T>
             <T v="note" c="inkBlue">{p.greeting}</T>
-            {p.offline ? <OfflineBanner page={page} busy={busy} onRetry={() => build(true)} /> : null}
+            {p.offline ? <OfflineBanner page={page} hasKey={hasKey} busy={busy} onRetry={() => build(true)} /> : null}
           </View>
 
           <View style={{ marginTop: 26 }}>

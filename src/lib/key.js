@@ -3,6 +3,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { dayKey } from './ar';
 import { update } from '../store/store';
 
 const KEYS = ['hamesh_gemini_key', 'hamesh_gemini_key_2'];
@@ -36,7 +37,20 @@ export async function setKey(value, slot = 0) {
     else await SecureStore.setItemAsync(KEYS[slot], cache[slot]);
   } else if (web) await AsyncStorage.removeItem(KEYS[slot]);
   else await SecureStore.deleteItemAsync(KEYS[slot]);
-  update('ai', slot ? { hasKey2: !!cache[slot], cool: {}, creditsUntil: {} } : { hasKey: !!cache[slot], cool: {}, creditsUntil: {} });
+  update('ai', slot
+    ? { hasKey2: !!cache[slot], cool: {}, creditsUntil: {}, lastFail: null, keyRev: Date.now() }
+    : { hasKey: !!cache[slot], available: [], availableAt: 0, active: null, cool: {}, creditsUntil: {}, lastFail: null, keyRev: Date.now() });
+  // لو صفحة النهارده كانت متخزنة أوفلاين، نمسح خطأها عشان تتحدّث فوراً بالمفتاح الجديد
+  if (cache[slot]) {
+    const today = dayKey();
+    update('daily', (d) => {
+      const cur = d.pages?.[today];
+      if (!cur || !cur.payload?.offline) return d;
+      const pages = { ...d.pages };
+      pages[today] = { ...cur, at: 0, error: 'no_key', errorCode: -1, errorKind: 'nokey' };
+      return { ...d, pages };
+    });
+  }
 }
 
 export async function syncKeyFlag() {

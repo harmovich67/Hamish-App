@@ -24,7 +24,7 @@ export const defaults = () => ({
   hunts: { list: [] },
   remind: { list: [] },
   wiki: { learned: {}, hl: {}, recent: [] },
-  ai: { models: { pro: 'gemini-3.5-flash-lite', lite: 'gemini-3.5-flash-lite' }, auto: true, available: [], availableAt: 0, usage: {}, cool: {}, creditsUntil: {}, hasKey2: false, active: null, lastFail: null },
+  ai: { models: { pro: 'gemini-2.5-flash', lite: 'gemini-2.5-flash-lite' }, auto: true, available: [], availableAt: 0, usage: {}, cool: {}, creditsUntil: {}, hasKey: false, hasKey2: false, active: null, lastFail: null },
 });
 
 let state = defaults();
@@ -51,6 +51,13 @@ export async function hydrate() {
   } catch (e) {
     console.warn('hydrate failed', e);
   }
+  // متخزّنش استراحات أو أخطاء قديمة تقفل الـ AI بعد إعادة فتح التطبيق
+  base.ai = {
+    ...base.ai,
+    cool: {},
+    creditsUntil: {},
+    lastFail: base.ai.lastFail && Date.now() - base.ai.lastFail.at < 10 * 60000 ? base.ai.lastFail : null,
+  };
   state = base;
   hydrated = true;
   emit();
